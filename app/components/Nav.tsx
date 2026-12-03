@@ -116,7 +116,7 @@ export default function Nav() {
   return (
     <nav className="bg-slate-900 sticky top-0 z-40 print:hidden">
       {/* Ancho completo: las páginas con tope de ancho (5xl, 6xl, 7xl) usan toda la pantalla */}
-      <style>{'main.max-w-5xl,main.max-w-6xl,main.max-w-7xl{max-width:100% !important}'}</style>
+      <style>{'main.max-w-5xl,main.max-w-6xl,main.max-w-7xl,main[class*="max-w-[1"]{max-width:100% !important}'}</style>
       <div className="flex items-center justify-between px-4 md:px-6 h-14">
         <div className="flex items-center gap-5 min-w-0">
           <Link href="/" className="shrink-0 flex items-center">
