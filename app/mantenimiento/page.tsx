@@ -2,13 +2,14 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { useAuth } from '../components/AuthGate'
+import HojasPanel from './HojasPanel'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
 
-type Tab = 'semana' | 'maquinas' | 'historial'
+type Tab = 'semana' | 'maquinas' | 'historial' | 'hojas'
 type Bucket = 'atrasada' | 'semana' | 'proxima' | 'mes' | 'despues'
 
 // ---------- fechas (todas en formato AAAA-MM-DD, hora local) ----------
@@ -555,6 +556,7 @@ export default function MantenimientoPage() {
           ['semana', 'Esta semana'],
           ['maquinas', 'Máquinas'],
           ['historial', 'Historial'],
+          ['hojas', 'Hojas TPM y Tour'],
         ] as [Tab, string][]).map(([key, label]) => (
           <button
             key={key}
@@ -567,6 +569,9 @@ export default function MantenimientoPage() {
           </button>
         ))}
       </div>
+
+      {/* ===================== HOJAS TPM Y TOUR ===================== */}
+      {tab === 'hojas' && <HojasPanel canEdit={canEdit} />}
 
       {/* ===================== ESTA SEMANA ===================== */}
       {tab === 'semana' && (
