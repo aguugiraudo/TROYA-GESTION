@@ -111,6 +111,7 @@ export default function CajaPage() {
   const [mMonto, setMMonto] = useState('')
 
   const [mesChatarra, setMesChatarra] = useState('todos')
+  const [soloDeuda, setSoloDeuda] = useState(false)
   const [mesCaja, setMesCaja] = useState('todos')
 
   const [conteo, setConteo] = useState<Record<string, string>>({})
@@ -214,8 +215,23 @@ export default function CajaPage() {
   const cobrado = cobros.reduce((a, k) => a + Number(k.monto), 0)
   const debe = vendido - cobrado
 
+  // Lo cobrado se aplica a las entregas más viejas primero; lo que queda sin cubrir son las últimas entregas
+  const pendientePorCarga = useMemo(() => {
+    const asc = [...cargas].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : String(a.created_at).localeCompare(String(b.created_at))))
+    let resto = cobrado
+    const m: Record<string, number> = {}
+    asc.forEach((c) => {
+      const v = Number(c.kilos) * Number(c.precio_kg)
+      const pago = Math.min(v, Math.max(resto, 0))
+      resto -= pago
+      m[c.id] = Math.round((v - pago) * 100) / 100
+    })
+    return m
+  }, [cargas, cobrado])
+  const cargasConDeuda = cargas.filter((c) => (pendientePorCarga[c.id] || 0) > 0)
+
   const mesesChatarra = useMemo(() => Array.from(new Set(cargas.map((c) => mesDe(c.fecha)))).sort().reverse(), [cargas])
-  const cargasVisibles = cargas.filter((c) => mesChatarra === 'todos' || mesDe(c.fecha) === mesChatarra)
+  const cargasVisibles = cargas.filter((c) => (mesChatarra === 'todos' || mesDe(c.fecha) === mesChatarra) && (!soloDeuda || (pendientePorCarga[c.id] || 0) > 0))
   const subtotalMes = cargasVisibles.reduce((a, c) => a + Number(c.kilos) * Number(c.precio_kg), 0)
   const kilosMes = cargasVisibles.reduce((a, c) => a + Number(c.kilos), 0)
 
@@ -312,6 +328,11 @@ export default function CajaPage() {
             <div>
               <div className="text-xs text-slate-400">Debe</div>
               <div className={`text-2xl font-semibold ${debe > 0 ? 'text-red-600' : 'text-emerald-600'}`}>{plata(debe)}</div>
+              {cargasConDeuda.length > 0 && (
+                <div className="text-xs text-red-600 mt-0.5 max-w-xs">
+                  {cargasConDeuda.length === 1 ? 'Es la última entrega' : `Son las últimas ${cargasConDeuda.length} entregas`}: {cargasConDeuda.slice(0, 8).map((c) => fechaAR(c.fecha).slice(0, 5)).join(', ')}{cargasConDeuda.length > 8 ? '…' : ''}
+                </div>
+              )}
             </div>
           </div>
 
@@ -370,6 +391,7 @@ export default function CajaPage() {
               <option value="todos">Todos los meses</option>
               {mesesChatarra.map((m) => <option key={m} value={m}>{nombreMes(m)}</option>)}
             </select>
+            <label className="flex items-center gap-1 ml-2"><input type="checkbox" checked={soloDeuda} onChange={(e) => setSoloDeuda(e.target.checked)} /> Solo las que debe</label>
             {mesChatarra !== 'todos' && <span>{numero(kilosMes, 0)} kg · <b className="text-slate-700">{plata(subtotalMes)}</b></span>}
           </div>
 
@@ -383,12 +405,19 @@ export default function CajaPage() {
               </thead>
               <tbody>
                 {cargasVisibles.map((c) => (
-                  <tr key={c.id} className="border-t border-slate-100">
+                  <tr key={c.id} className={`border-t border-slate-100 ${(pendientePorCarga[c.id] || 0) > 0 ? 'bg-red-50' : ''}`}>
                     <td className="py-1.5 pr-3 whitespace-nowrap"><EditCell type="date" value={c.fecha} display={fechaAR(c.fecha)} onSave={(v) => v && editarCarga(c, { fecha: v })} /></td>
                     <td className="py-1.5 pr-3"><input type="checkbox" checked={!!c.retiro} onChange={(e) => editarCarga(c, { retiro: e.target.checked })} /></td>
                     <td className="py-1.5 pr-3 text-right"><EditCell type="number" align="right" value={String(c.kilos)} display={numero(c.kilos)} onSave={(v) => numCarga(c, 'kilos', v)} /></td>
                     <td className="py-1.5 pr-3 text-right"><EditCell type="number" align="right" value={String(c.precio_kg)} display={plata(c.precio_kg)} onSave={(v) => numCarga(c, 'precio_kg', v)} />{precioPara(c.fecha) != null && Number(precioPara(c.fecha)) !== Number(c.precio_kg) && <span className="ml-1 text-[10px] text-amber-600 border border-amber-200 rounded px-1">especial</span>}</td>
-                    <td className="py-1.5 pr-3 text-right font-medium">{plata(Number(c.kilos) * Number(c.precio_kg))}</td>
+                    <td className={`py-1.5 pr-3 text-right ${(pendientePorCarga[c.id] || 0) > 0 ? 'font-semibold text-red-600' : 'font-medium'}`}>
+                      {plata(Number(c.kilos) * Number(c.precio_kg))}
+                      {(pendientePorCarga[c.id] || 0) > 0 && (
+                        <span className="ml-2 text-[10px] font-medium text-red-600 border border-red-200 bg-white rounded px-1">
+                          {pendientePorCarga[c.id] >= Number(c.kilos) * Number(c.precio_kg) ? 'sin cobrar' : `debe ${plata(pendientePorCarga[c.id])}`}
+                        </span>
+                      )}
+                    </td>
                     <td className="py-1.5 pr-3 text-slate-500"><EditCell value={c.nota || ''} onSave={(v) => editarCarga(c, { nota: v.trim() || null })} /></td>
                     <td className="py-1.5 text-xs"><button onClick={() => borrarCarga(c)} className="text-slate-400 hover:text-red-600">eliminar</button></td>
                   </tr>
