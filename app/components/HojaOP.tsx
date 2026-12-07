@@ -8,6 +8,15 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
 
+// En la orden de producción la materia prima sale solo con material, espesor, ancho y largo.
+// Se corta lo que viene después de la medida (ej: "PARRILLERO CHULE FEN", "P/ ACCES. FOGONEROS", "FOGONEROS").
+// Si la descripción no tiene una medida en metros reconocible, se deja tal cual.
+function materiaSinDestino(txt: string): string {
+  const t = String(txt || '').trim()
+  const m = t.match(/^(.*?\d+(?:[.,]\d+)?\s*(?:MTS?|M)\b)/i)
+  return m ? m[1].trim() : t
+}
+
 // Sectores que trabajan sobre el producto armado (soldadura, granallado, pintura) y sobre el producto terminado (embalaje)
 const GRUPO_RE = /soldad|granall|pintur|limpieza|pulid/i
 const PRODUCTO_RE = /embal/i
@@ -139,7 +148,7 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
               cells: {
                 grupo: l.grupo || '',
                 proceso: String(l.procesos_detalle || '').split(',').map((x: string) => x.trim()).filter((x: string) => PROC_MECANIZADO_RE.test(x)).map((x: string) => x.charAt(0).toUpperCase() + x.slice(1)).join(' + '),
-                material: m ? m.nombre : (l.material_texto || ''),
+                material: materiaSinDestino(m ? m.nombre : (l.material_texto || '')),
                 medida: `${num(l.medida, 6)}${m && m.unidad_medida ? ' ' + m.unidad_medida : ''}`,
                 ancho_largo: l.ancho_mm != null || l.largo_mm != null ? `${l.ancho_mm != null ? num(l.ancho_mm, 1) : '?'} × ${l.largo_mm != null ? num(l.largo_mm, 1) : '?'} mm` : '',
                 diseno: l.diseno_url || '',
