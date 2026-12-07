@@ -509,6 +509,32 @@ export default function CatalogoProductosPage() {
     if (selectedProduct) fetchProductDetail(selectedProduct.id)
   }
 
+  async function renameComponent(componentId: string, nombre: string, actual: string) {
+    const n = nombre.trim()
+    if (!n || n === actual) return
+    const { error } = await supabase.from('components').update({ name: n }).eq('id', componentId)
+    if (error) { alert('No se pudo cambiar el nombre: ' + error.message); return }
+    if (selectedProduct) fetchProductDetail(selectedProduct.id)
+  }
+
+  async function deleteComponentFromSector(catalogTimeId: string, componentId: string, nombre: string, sectorName: string) {
+    const otrosSectores = componentTimes.filter((t) => t.component_id === componentId && t.id !== catalogTimeId).length
+    const msg = otrosSectores > 0
+      ? `¿Quitar "${nombre}" del sector ${sectorName}?\n\nEl componente sigue existiendo en otros sectores.`
+      : `¿Eliminar "${nombre}"?\n\nSolo estaba en ${sectorName}, así que el componente se borra por completo.`
+    if (!window.confirm(msg)) return
+    const { error } = await supabase.from('catalog_times').delete().eq('id', catalogTimeId)
+    if (error) {
+      alert('No se pudo eliminar: ' + error.message + '\n\nSi ya tiene órdenes o tareas cargadas, no se puede borrar. En ese caso ponele 0 minutos o cambiale el nombre.')
+      return
+    }
+    if (otrosSectores === 0) {
+      const { error: e2 } = await supabase.from('components').delete().eq('id', componentId)
+      if (e2) alert('Se quitó el tiempo, pero el componente no se pudo borrar: ' + e2.message)
+    }
+    if (selectedProduct) fetchProductDetail(selectedProduct.id)
+  }
+
   async function addComponent() {
     if (!selectedProduct || !modalSector) return
     if (!newComponentName.trim() || !newComponentTime) {
@@ -845,7 +871,17 @@ export default function CatalogoProductosPage() {
                 return (
                   <div key={t.id} className="flex items-center justify-between gap-3 border-b border-slate-100 pb-2">
                     <div>
-                      <p className="text-sm text-slate-700">{comp.name}</p>
+                      {canEdit ? (
+                        <input
+                          type="text"
+                          defaultValue={comp.name}
+                          onBlur={(e) => renameComponent(comp.id, e.target.value, comp.name)}
+                          title="Click para cambiar el nombre"
+                          className="text-sm text-slate-700 w-full rounded border border-transparent hover:border-slate-300 focus:border-slate-400 px-1 -ml-1 py-0.5 bg-transparent"
+                        />
+                      ) : (
+                        <p className="text-sm text-slate-700">{comp.name}</p>
+                      )}
                       <div className="flex items-center gap-1 text-xs text-slate-400 mt-0.5">
                         <span>Cantidad por producto:</span>
                         <input
@@ -871,6 +907,14 @@ export default function CatalogoProductosPage() {
                       <button onClick={() => openTimeHistory(t.id)} className="text-[10px] font-medium uppercase tracking-wide text-slate-400 hover:text-slate-600 transition-colors">
                         Ver historial
                       </button>
+                      {canEdit && (
+                        <button
+                          onClick={() => deleteComponentFromSector(t.id, comp.id, comp.name, modalSector.name)}
+                          className="text-[10px] font-medium uppercase tracking-wide text-red-400 hover:text-red-600 transition-colors"
+                        >
+                          Eliminar
+                        </button>
+                      )}
                     </div>
                   </div>
                 )
