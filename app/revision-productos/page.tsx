@@ -31,11 +31,14 @@ function baseSector(nombre: string) {
   return String(nombre || '').replace(/\s*\d+\s*$/, '').trim().toLowerCase()
 }
 
-async function traerTodo(tabla: string, orden: string) {
+async function traerTodo(tabla: string, orden: string | string[]) {
   const out: any[] = []
   const paso = 1000
+  const cols = Array.isArray(orden) ? orden : [orden]
   for (let desde = 0; ; desde += paso) {
-    const { data, error } = await supabase.from(tabla).select('*').order(orden).range(desde, desde + paso - 1)
+    let q: any = supabase.from(tabla).select('*')
+    cols.forEach((c) => (q = q.order(c)))
+    const { data, error } = await q.range(desde, desde + paso - 1)
     if (error) throw new Error(tabla + ': ' + error.message)
     out.push(...(data || []))
     if (!data || data.length < paso) break
@@ -55,18 +58,31 @@ export default function RevisionProductos() {
   const [productos, setProductos] = useState<any[]>([])
   const [componentes, setComponentes] = useState<any[]>([])
   const [tiempos, setTiempos] = useState<any[]>([])
+  const [lineas, setLineas] = useState<any[]>([])
+  const [lineaSec, setLineaSec] = useState<any[]>([])
+  const [grupoSec, setGrupoSec] = useState<any[]>([])
+  const [prodSec, setProdSec] = useState<any[]>([])
+  const [sectorFiltro, setSectorFiltro] = useState('')
   const [busca, setBusca] = useState('')
   const [soloAvisos, setSoloAvisos] = useState(false)
 
   useEffect(() => {
     async function cargar() {
       try {
-        const [s, p, c, t] = await Promise.all([
-          traerTodo('sectors', 'sequence_no'),
-          traerTodo('products', 'name'),
-          traerTodo('components', 'name'),
+        const [s, p, c, t, dl, dls, dgs, dps] = await Promise.all([
+          traerTodo('sectors', ['sequence_no', 'id']),
+          traerTodo('products', ['name', 'id']),
+          traerTodo('components', ['name', 'id']),
           traerTodo('catalog_times', 'id'),
+          traerTodo('despiece_lineas', 'id'),
+          traerTodo('despiece_linea_sectores', ['linea_id', 'sector_id']),
+          traerTodo('despiece_grupo_sectores', ['product_id', 'grupo', 'sector_id']),
+          traerTodo('despiece_producto_sectores', ['product_id', 'sector_id']),
         ])
+        setLineas(dl)
+        setLineaSec(dls)
+        setGrupoSec(dgs)
+        setProdSec(dps)
         setSectores(s)
         setProductos(p)
         setComponentes(c)
@@ -93,8 +109,36 @@ export default function RevisionProductos() {
       if (t.target_type === 'component' && t.component_id) (tComp[t.component_id] = tComp[t.component_id] || []).push(t)
     })
 
+    // Despiece: lo que sale en la OP, por sector
+    const lineasPorProd: Record<string, any[]> = {}
+    lineas.forEach((l) => {
+      ;(lineasPorProd[l.product_id] = lineasPorProd[l.product_id] || []).push(l)
+    })
+    const secDeLinea: Record<string, string[]> = {}
+    lineaSec.forEach((r) => {
+      ;(secDeLinea[r.linea_id] = secDeLinea[r.linea_id] || []).push(r.sector_id)
+    })
+    const nombrePieza = (l: any) => String(l.nombre || '(sin nombre)') + (l.cantidad != null && Number(l.cantidad) !== 1 ? ' ×' + l.cantidad : '')
+
     return productos.map((p) => {
       const comps = (compsPorProd[p.id] || []).slice()
+      const dl = lineasPorProd[p.id] || []
+      const despBySector: Record<string, string[]> = {}
+      const addDesp = (sid: string, txt: string) => {
+        despBySector[sid] = despBySector[sid] || []
+        despBySector[sid].push(txt)
+      }
+      dl.forEach((l) => (secDeLinea[l.id] || []).forEach((sid) => addDesp(sid, 'Pieza: ' + nombrePieza(l))))
+      grupoSec
+        .filter((r) => r.product_id === p.id)
+        .forEach((r) => {
+          const piezas = dl.filter((l) => l.grupo === r.grupo).map(nombrePieza)
+          addDesp(r.sector_id, 'Grupo ' + r.grupo + (piezas.length ? ': ' + piezas.join(', ') : ''))
+        })
+      prodSec.filter((r) => r.product_id === p.id).forEach((r) => addDesp(r.sector_id, 'Producto entero'))
+      const despiece = Object.keys(despBySector)
+        .map((sid) => ({ sector: secPorId[sid] || { id: sid, name: '(sector borrado)', sequence_no: 999 }, items: despBySector[sid] }))
+        .sort((a, b) => Number(a.sector.sequence_no ?? 999) - Number(b.sector.sequence_no ?? 999))
       // por sector: tiempo del producto entero y tiempos de componentes
       const filas: Record<string, { sector: any; entero: number | null; partes: { comp: any; min: number }[] }> = {}
       const fila = (sid: string) => (filas[sid] = filas[sid] || { sector: secPorId[sid] || { id: sid, name: '(sector borrado)', sequence_no: 999 }, entero: null, partes: [] })
@@ -138,9 +182,9 @@ export default function RevisionProductos() {
       if (sinTiempo.length > 0)
         avisos.push({ tipo: 'sintiempo', texto: 'Componentes sin tiempo en ningún sector: ' + sinTiempo.map((c) => c.name).join(', ') + '.' })
 
-      return { producto: p, comps, lista, avisos }
+      return { producto: p, comps, lista, avisos, despiece }
     })
-  }, [productos, componentes, tiempos, sectores])
+  }, [productos, componentes, tiempos, sectores, lineas, lineaSec, grupoSec, prodSec])
 
   const ordenados = useMemo(() => {
     const idx = (nombre: string) => {
@@ -153,6 +197,7 @@ export default function RevisionProductos() {
 
   const visibles = ordenados.filter((a) => {
     if (soloAvisos && a.avisos.length === 0) return false
+    if (sectorFiltro && !a.lista.some((f) => f.sector.id === sectorFiltro) && !a.despiece.some((d) => d.sector.id === sectorFiltro)) return false
     if (!busca.trim()) return true
     const q = normalizar(busca)
     return normalizar(a.producto.name).includes(q) || normalizar(a.producto.code).includes(q)
@@ -226,6 +271,14 @@ export default function RevisionProductos() {
           placeholder="Buscar por nombre o código..."
           className="border border-slate-300 rounded-md px-3 py-1.5 text-sm w-72"
         />
+        <select value={sectorFiltro} onChange={(e) => setSectorFiltro(e.target.value)} className="border border-slate-300 rounded-md px-2 py-1.5 text-sm">
+          <option value="">Todos los sectores</option>
+          {sectores.map((s) => (
+            <option key={s.id} value={s.id}>
+              Solo {s.name}
+            </option>
+          ))}
+        </select>
         <label className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={soloAvisos} onChange={(e) => setSoloAvisos(e.target.checked)} />
           Solo los que tienen avisos
@@ -238,7 +291,7 @@ export default function RevisionProductos() {
       <div className="space-y-2">
         {visibles.length === 0 && <p className="text-sm text-slate-400">No hay productos para mostrar.</p>}
         {visibles.map((a) => (
-          <details key={a.producto.id} className="bg-white border border-slate-200 rounded-xl" open={visibles.length <= 3}>
+          <details key={a.producto.id} className="bg-white border border-slate-200 rounded-xl" open={visibles.length <= 3 || !!sectorFiltro}>
             <summary className="cursor-pointer px-4 py-3 flex flex-wrap items-center gap-2">
               <span className="text-xs text-slate-400">{a.producto.code}</span>
               <span className="font-medium text-slate-800">{a.producto.name}</span>
@@ -278,7 +331,7 @@ export default function RevisionProductos() {
                     </tr>
                   </thead>
                   <tbody>
-                    {a.lista.map((f) => {
+                    {a.lista.filter((f) => !sectorFiltro || f.sector.id === sectorFiltro).map((f) => {
                       const total = (f.entero || 0) + f.partes.reduce((s, x) => s + x.min * Number(x.comp.qty_per_product || 1), 0)
                       return (
                         <tr key={f.sector.id} className="border-t border-slate-100 align-top">
@@ -302,6 +355,28 @@ export default function RevisionProductos() {
                         </tr>
                       )
                     })}
+                  </tbody>
+                </table>
+              )}
+
+              <p className="text-xs font-semibold text-slate-500 mt-4 mb-1">En Despiece (lo que sale en la orden de producción)</p>
+              {a.despiece.filter((d) => !sectorFiltro || d.sector.id === sectorFiltro).length === 0 ? (
+                <p className="text-sm text-slate-400">Nada asignado en Despiece{sectorFiltro ? ' para este sector' : ''}.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <tbody>
+                    {a.despiece
+                      .filter((d) => !sectorFiltro || d.sector.id === sectorFiltro)
+                      .map((d) => (
+                        <tr key={d.sector.id} className="border-t border-slate-100 align-top">
+                          <td className="py-1.5 pr-3 w-44 text-slate-700">{d.sector.name}</td>
+                          <td className="py-1.5 text-slate-600">
+                            {d.items.map((t, i) => (
+                              <div key={i}>{t}</div>
+                            ))}
+                          </td>
+                        </tr>
+                      ))}
                   </tbody>
                 </table>
               )}
