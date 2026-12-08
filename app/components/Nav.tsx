@@ -23,6 +23,7 @@ const groups = [
       { href: '/pedidos', label: 'Pedidos', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
       { href: '/', label: 'Cola de Producción', roles: ['perfil_1', 'perfil_2', 'perfil_3', 'perfil_4'] },
       { href: '/plan-turnos', label: 'Turnos y Operarios', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
+      { href: '/vacaciones', label: 'Vacaciones', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
       { href: '/control-general', label: 'Avance de Producción', roles: ['perfil_1', 'perfil_2', 'perfil_3', 'perfil_4'] },
       { href: '/plan-diario', label: 'Plan Diario', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
       { href: '/balance-mensual', label: 'Capacidad Mensual', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
