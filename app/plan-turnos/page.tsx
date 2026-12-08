@@ -39,8 +39,8 @@ const SERVICE_VALUE = '__SERVICIO__'
 const FIVE_S_VALUE = '__5S__'
 
 export default function PlanTurnosPage() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1' || role === 'perfil_2'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
 
   const [operators, setOperators] = useState<any[]>([])
   const [newOperatorName, setNewOperatorName] = useState('')

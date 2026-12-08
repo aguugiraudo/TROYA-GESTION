@@ -49,8 +49,8 @@ async function traerTodo(tabla: string, orden: string | string[]) {
 type Aviso = { tipo: 'numerado' | 'entero' | 'doble' | 'sincomp' | 'sintiempo'; texto: string }
 
 export default function RevisionProductos() {
-  const { role } = useAuth()
-  const puedeVer = role === 'perfil_1' || role === 'perfil_2' || role === 'perfil_3'
+  const { role, nivel } = useAuth()
+  const puedeVer = nivel !== 'ninguno'
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

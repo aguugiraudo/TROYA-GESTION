@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
 import Nav from './components/Nav'
-import AuthGate from './components/AuthGate'
+import AuthGate, { Proteger } from './components/AuthGate'
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -25,7 +25,7 @@ export default function RootLayout({
       <body className={inter.className}>
         <AuthGate>
           <Nav />
-          {children}
+          <Proteger>{children}</Proteger>
         </AuthGate>
       </body>
     </html>

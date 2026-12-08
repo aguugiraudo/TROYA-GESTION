@@ -177,8 +177,8 @@ function Chips({ sectors, activos, canEdit, onToggle, nowrap }: {
 }
 
 export default function DespiecePage() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
 
   const [products, setProducts] = useState<any[]>([])
   const [sectors, setSectors] = useState<any[]>([])

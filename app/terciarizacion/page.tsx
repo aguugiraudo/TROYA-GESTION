@@ -32,8 +32,8 @@ function horasEntreHorarios(entrada: string, salida: string) {
 }
 
 export default function TerciarizacionPage() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1' || role === 'perfil_2'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
   const canSeeValores = role === 'perfil_1'
 
   const [subTab, setSubTab] = useState<SubTab>('manoDeObra')

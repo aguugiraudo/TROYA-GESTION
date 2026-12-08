@@ -37,8 +37,8 @@ const DAY_LABELS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 const MONTH_NAMES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 
 export default function RendimientoPage() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
 
   const [monthValue, setMonthValue] = useState(currentMonthValue())
   const [operators, setOperators] = useState<any[]>([])

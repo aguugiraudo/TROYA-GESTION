@@ -9,8 +9,8 @@ const supabase = createClient(
 )
 
 export default function ControlGeneralPage() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1' || role === 'perfil_2'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
 
   const [sectors, setSectors] = useState<any[]>([])
   const [orders, setOrders] = useState<any[]>([])

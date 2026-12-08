@@ -75,12 +75,12 @@ export default function Nav() {
   const [open, setOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [openMobileGroup, setOpenMobileGroup] = useState<string | null>(null)
-  const { role, fullName, logout } = useAuth()
+  const { role, fullName, logout, nivelDe } = useAuth()
   const [mant, setMant] = useState({ atrasadas: 0, semana: 0 })
 
   // Globito de Mantenimiento: cuántos preventivos están atrasados o tocan esta semana
   useEffect(() => {
-    if (!role || !['perfil_1', 'perfil_2', 'perfil_3'].includes(role)) return
+    if (!role || nivelDe('/mantenimiento') === 'ninguno') return
     let cancelled = false
     async function cargar() {
       const hoy = new Date()
@@ -108,7 +108,7 @@ export default function Nav() {
   }
 
   function visibleTabs(tabs: { href: string; label: string; roles: string[] }[]) {
-    return tabs.filter((t) => role && t.roles.includes(role))
+    return tabs.filter((t) => role && nivelDe(t.href) !== 'ninguno')
   }
 
   const visibleGroups = groups
@@ -183,6 +183,15 @@ export default function Nav() {
                 <div className="fixed inset-0 z-10" onClick={() => setUserMenuOpen(false)} />
                 <div className="absolute right-0 top-full mt-2 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-2 z-20">
                   <p className="px-3 py-1.5 text-sm text-slate-700 font-medium truncate">{fullName}</p>
+                  {role === 'perfil_1' && (
+                    <Link
+                      href="/accesos"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="block w-full text-left px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+                    >
+                      Accesos
+                    </Link>
+                  )}
                   <button
                     onClick={logout}
                     className="w-full text-left px-3 py-1.5 text-sm text-rose-600 hover:bg-slate-50"

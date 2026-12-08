@@ -36,8 +36,8 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 
 export default function MejoraContinuaPage() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1' || role === 'perfil_2'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
   const esDueno = role === 'perfil_1'
 
   const [loading, setLoading] = useState(true)

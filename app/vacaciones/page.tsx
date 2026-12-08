@@ -43,8 +43,8 @@ type Panel =
   | null
 
 export default function VacacionesPage() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
   const hoy = iso(new Date())
 
   const [personas, setPersonas] = useState<any[]>([])

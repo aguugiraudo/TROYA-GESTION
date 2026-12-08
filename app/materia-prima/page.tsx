@@ -30,8 +30,8 @@ function toggleSort(current: string, dir: 1 | -1, col: string, setBy: (v: any) =
 }
 
 export default function MateriaPrimaPage() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1' || role === 'perfil_2'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
 
   const [tab, setTab] = useState<Tab>('stock')
   const [showAyuda, setShowAyuda] = useState(false)

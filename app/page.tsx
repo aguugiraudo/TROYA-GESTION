@@ -35,8 +35,8 @@ function SortableCard({ order, onEdit, onDelete, onPrint, canEdit }: { order: an
 }
 
 export default function Home() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1' || role === 'perfil_2'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
 
   const [orders, setOrders] = useState<any[]>([])
   const [completedOrders, setCompletedOrders] = useState<any[]>([])

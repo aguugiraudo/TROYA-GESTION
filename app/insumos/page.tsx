@@ -36,8 +36,8 @@ function currentMonthValue() {
 type Tab = 'stock' | 'ingresos' | 'egresos' | 'inventario' | 'consumo'
 
 export default function InsumosPage() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1' || role === 'perfil_2'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
   // Solo el dueño marca qué se pidió (y puede cancelarlo); el resto lo ve
   const canPedir = role === 'perfil_1'
 

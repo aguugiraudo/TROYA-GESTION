@@ -102,9 +102,9 @@ const SUGERIDAS: { nombre: string; re: RegExp | null }[] = [
 ]
 
 export default function MantenimientoPage() {
-  const { role } = useAuth()
+  const { role, nivel } = useAuth()
   // El encargado (y el dueño) cargan, programan y marcan "Hecho"; el resto solo mira
-  const canEdit = role === 'perfil_1' || role === 'perfil_2'
+  const canEdit = nivel === 'editar'
   const esDueno = role === 'perfil_1'
 
   const [tab, setTab] = useState<Tab>('semana')

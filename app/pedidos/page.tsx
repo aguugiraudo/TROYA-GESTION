@@ -229,8 +229,8 @@ type NewRow = { product_id: string; texto: string; cantidad: string; cliente: st
 const emptyRow = (): NewRow => ({ product_id: '', texto: '', cantidad: '', cliente: '' })
 
 export default function PedidosPage() {
-  const { role } = useAuth()
-  const canEdit = role === 'perfil_1'
+  const { role, nivel } = useAuth()
+  const canEdit = nivel === 'editar'
 
   const [lineas, setLineas] = useState<any[]>([])
   const [entregas, setEntregas] = useState<any[]>([])
