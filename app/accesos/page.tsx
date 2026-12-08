@@ -78,7 +78,7 @@ export default function AccesosPage() {
         )}
       </div>
       <p className="text-sm text-slate-500 mb-4 max-w-3xl">
-        Elegí qué puede hacer cada perfil en cada módulo. Los cambios se aplican la próxima vez que esa persona cambie de página o recargue. El perfil 1 siempre tiene acceso a todo.
+        Elegí qué puede hacer cada perfil en cada módulo: no entrar, solo ver o también editar. Los cambios se aplican la próxima vez que esa persona cambie de página o recargue. El perfil 1 siempre tiene acceso a todo.
       </p>
 
       <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
@@ -127,8 +127,8 @@ export default function AccesosPage() {
                                 }`}
                               >
                                 <option value="ninguno">Sin acceso</option>
-                                <option value="ver">{m.edicion ? 'Solo ver' : 'Con acceso'}</option>
-                                {m.edicion && <option value="editar">Ver y editar</option>}
+                                <option value="ver">Ver</option>
+                                {m.edicion && <option value="editar">Editar</option>}
                               </select>
                               {cambiado && <span title="Distinto al original" className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"></span>}
                             </div>
