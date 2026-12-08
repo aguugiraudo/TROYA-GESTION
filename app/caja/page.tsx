@@ -76,8 +76,9 @@ function EditCell({
 const BILLETES = [20000, 10000, 2000, 1000, 500, 200, 100, 50, 20, 10]
 
 export default function CajaPage() {
-  const { role } = useAuth()
-  const esDueno = role === 'perfil_1'
+  const { nivel } = useAuth()
+  const puedeVer = nivel !== 'ninguno'
+  const soloVer = nivel !== 'editar'
 
   const [tab, setTab] = useState<'chatarra' | 'caja'>('chatarra')
   const [loading, setLoading] = useState(true)
@@ -119,7 +120,7 @@ export default function CajaPage() {
   const [aNota, setANota] = useState('')
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (esDueno) { cargar() } else { setLoading(false) } }, [esDueno])
+  useEffect(() => { if (puedeVer) { cargar() } else { setLoading(false) } }, [puedeVer])
 
   async function cargar() {
     setLoading(true)
@@ -288,7 +289,7 @@ export default function CajaPage() {
     cargar()
   }
 
-  if (!esDueno) return <main className="p-6 text-slate-500">Este módulo es solo para el dueño.</main>
+  if (!puedeVer) return <main className="p-6 text-slate-500">No tenés acceso a este módulo.</main>
   if (loading) return <main className="p-6 text-slate-500">Cargando...</main>
 
   const inp = 'border border-slate-300 rounded-md px-2 py-1.5 text-sm'
@@ -315,7 +316,7 @@ export default function CajaPage() {
             <div>
               <div className="text-xs text-slate-400">Precio por kg {precioActual ? `(desde ${fechaAR(precioActual.vigente_desde)})` : ''}</div>
               <div className="text-2xl font-semibold text-slate-800">{precioActual ? plata(precioActual.precio_kg) : <span className="text-amber-600 text-base">sin precio cargado</span>}</div>
-              <button onClick={() => setMostrarPrecio(!mostrarPrecio)} className="text-xs text-blue-600 hover:underline">{mostrarPrecio ? 'Cancelar' : 'Cambiar precio'}</button>
+              {!soloVer && <button onClick={() => setMostrarPrecio(!mostrarPrecio)} className="text-xs text-blue-600 hover:underline">{mostrarPrecio ? 'Cancelar' : 'Cambiar precio'}</button>}
             </div>
             <div>
               <div className="text-xs text-slate-400">Vendido ({numero(kilosTotal, 0)} kg)</div>
@@ -336,7 +337,7 @@ export default function CajaPage() {
             </div>
           </div>
 
-          {mostrarPrecio && (
+          {mostrarPrecio && !soloVer && (
             <div className="mb-6 flex flex-wrap items-end gap-3 border border-slate-200 rounded-lg p-3">
               <label className="text-xs text-slate-500">Rige desde
                 <input type="date" value={pFecha} onChange={(e) => setPFecha(e.target.value)} className={`${inp} block mt-1`} />
@@ -356,7 +357,7 @@ export default function CajaPage() {
                 {precios.map((p) => (
                   <li key={p.id} className="flex gap-4 text-slate-600">
                     <span className="w-24">{fechaAR(p.vigente_desde)}</span><span className="w-20">{plata(p.precio_kg)}/kg</span>
-                    <button onClick={() => borrarPrecio(p)} className="text-xs text-slate-400 hover:text-red-600">eliminar</button>
+                    {!soloVer && <button onClick={() => borrarPrecio(p)} className="text-xs text-slate-400 hover:text-red-600">eliminar</button>}
                   </li>
                 ))}
               </ul>
@@ -365,6 +366,7 @@ export default function CajaPage() {
 
           {/* Cargas */}
           <h2 className="text-base font-semibold text-slate-800 mb-2">Cargas</h2>
+{!soloVer && (
           <div className="flex flex-wrap items-end gap-3 mb-4">
             <label className="text-xs text-slate-500">Fecha
               <input type="date" value={cFecha} onChange={(e) => setCFecha(e.target.value)} className={`${inp} block mt-1`} />
@@ -384,6 +386,7 @@ export default function CajaPage() {
             </div>
             <button onClick={agregarCarga} className="text-sm bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700">+ Agregar carga</button>
           </div>
+)}
 
           <div className="flex items-center gap-3 mb-2 text-xs text-slate-500">
             <span>Ver:</span>
@@ -406,10 +409,10 @@ export default function CajaPage() {
               <tbody>
                 {cargasVisibles.map((c) => (
                   <tr key={c.id} className={`border-t border-slate-100 ${(pendientePorCarga[c.id] || 0) > 0 ? 'bg-red-50' : ''}`}>
-                    <td className="py-1.5 pr-3 whitespace-nowrap"><EditCell type="date" value={c.fecha} display={fechaAR(c.fecha)} onSave={(v) => v && editarCarga(c, { fecha: v })} /></td>
+                    <td className="py-1.5 pr-3 whitespace-nowrap"><EditCell canEdit={!soloVer} type="date" value={c.fecha} display={fechaAR(c.fecha)} onSave={(v) => v && editarCarga(c, { fecha: v })} /></td>
                     <td className="py-1.5 pr-3"><input type="checkbox" checked={!!c.retiro} onChange={(e) => editarCarga(c, { retiro: e.target.checked })} /></td>
-                    <td className="py-1.5 pr-3 text-right"><EditCell type="number" align="right" value={String(c.kilos)} display={numero(c.kilos)} onSave={(v) => numCarga(c, 'kilos', v)} /></td>
-                    <td className="py-1.5 pr-3 text-right"><EditCell type="number" align="right" value={String(c.precio_kg)} display={plata(c.precio_kg)} onSave={(v) => numCarga(c, 'precio_kg', v)} />{precioPara(c.fecha) != null && Number(precioPara(c.fecha)) !== Number(c.precio_kg) && <span className="ml-1 text-[10px] text-amber-600 border border-amber-200 rounded px-1">especial</span>}</td>
+                    <td className="py-1.5 pr-3 text-right"><EditCell canEdit={!soloVer} type="number" align="right" value={String(c.kilos)} display={numero(c.kilos)} onSave={(v) => numCarga(c, 'kilos', v)} /></td>
+                    <td className="py-1.5 pr-3 text-right"><EditCell canEdit={!soloVer} type="number" align="right" value={String(c.precio_kg)} display={plata(c.precio_kg)} onSave={(v) => numCarga(c, 'precio_kg', v)} />{precioPara(c.fecha) != null && Number(precioPara(c.fecha)) !== Number(c.precio_kg) && <span className="ml-1 text-[10px] text-amber-600 border border-amber-200 rounded px-1">especial</span>}</td>
                     <td className={`py-1.5 pr-3 text-right ${(pendientePorCarga[c.id] || 0) > 0 ? 'font-semibold text-red-600' : 'font-medium'}`}>
                       {plata(Number(c.kilos) * Number(c.precio_kg))}
                       {(pendientePorCarga[c.id] || 0) > 0 && (
@@ -418,8 +421,8 @@ export default function CajaPage() {
                         </span>
                       )}
                     </td>
-                    <td className="py-1.5 pr-3 text-slate-500"><EditCell value={c.nota || ''} onSave={(v) => editarCarga(c, { nota: v.trim() || null })} /></td>
-                    <td className="py-1.5 text-xs"><button onClick={() => borrarCarga(c)} className="text-slate-400 hover:text-red-600">eliminar</button></td>
+                    <td className="py-1.5 pr-3 text-slate-500"><EditCell canEdit={!soloVer} value={c.nota || ''} onSave={(v) => editarCarga(c, { nota: v.trim() || null })} /></td>
+                    <td className="py-1.5 text-xs">{!soloVer && <button onClick={() => borrarCarga(c)} className="text-slate-400 hover:text-red-600">eliminar</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -428,6 +431,7 @@ export default function CajaPage() {
 
           {/* Cobros */}
           <h2 className="text-base font-semibold text-slate-800 mb-2">Cobros (lo que pagó)</h2>
+{!soloVer && (
           <div className="flex flex-wrap items-end gap-3 mb-4">
             <label className="text-xs text-slate-500">Fecha
               <input type="date" value={kFecha} onChange={(e) => setKFecha(e.target.value)} className={`${inp} block mt-1`} />
@@ -441,6 +445,7 @@ export default function CajaPage() {
             <label className="text-xs text-slate-500 flex items-center gap-1 pb-2"><input type="checkbox" checked={kACaja} onChange={(e) => setKACaja(e.target.checked)} /> Entra a la caja chica</label>
             <button onClick={agregarCobro} className="text-sm bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700">+ Registrar cobro</button>
           </div>
+)}
           {cobros.length === 0 ? <p className="text-sm text-slate-400">Todavía no registraste cobros.</p> : (
             <table className="w-full text-sm border-collapse">
               <thead>
@@ -449,12 +454,12 @@ export default function CajaPage() {
               <tbody>
                 {cobros.map((k) => (
                   <tr key={k.id} className="border-t border-slate-100">
-                    <td className="py-1.5 pr-3 whitespace-nowrap"><EditCell type="date" value={k.fecha} display={fechaAR(k.fecha)} onSave={(v) => v && editarCobro(k, { fecha: v })} /></td>
-                    <td className="py-1.5 pr-3 text-right font-medium"><EditCell type="number" align="right" value={String(k.monto)} display={plata(k.monto)}
+                    <td className="py-1.5 pr-3 whitespace-nowrap"><EditCell canEdit={!soloVer} type="date" value={k.fecha} display={fechaAR(k.fecha)} onSave={(v) => v && editarCobro(k, { fecha: v })} /></td>
+                    <td className="py-1.5 pr-3 text-right font-medium"><EditCell canEdit={!soloVer} type="number" align="right" value={String(k.monto)} display={plata(k.monto)}
                       onSave={(v) => { const n = aNumero(v); if (isNaN(n) || n <= 0) { alert('Ingresá un monto válido.'); return } editarCobro(k, { monto: n }) }} /></td>
-                    <td className="py-1.5 pr-3 text-slate-500"><EditCell value={k.nota || ''} onSave={(v) => editarCobro(k, { nota: v.trim() || null })} /></td>
+                    <td className="py-1.5 pr-3 text-slate-500"><EditCell canEdit={!soloVer} value={k.nota || ''} onSave={(v) => editarCobro(k, { nota: v.trim() || null })} /></td>
                     <td className="py-1.5 pr-3"><input type="checkbox" checked={!!k.a_caja} onChange={(e) => editarCobro(k, { a_caja: e.target.checked })} /></td>
-                    <td className="py-1.5 text-xs"><button onClick={() => borrarCobro(k)} className="text-slate-400 hover:text-red-600">eliminar</button></td>
+                    <td className="py-1.5 text-xs">{!soloVer && <button onClick={() => borrarCobro(k)} className="text-slate-400 hover:text-red-600">eliminar</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -473,6 +478,7 @@ export default function CajaPage() {
             <p className="text-xs text-slate-400 max-w-sm">Los cobros de chatarra marcados "entra a la caja chica" se suman solos como ingreso. Si todavía no cargaste el saldo anterior, agregalo como un ingreso con ese detalle.</p>
           </div>
 
+{!soloVer && (
           <div className="flex flex-wrap items-end gap-3 mb-4">
             <label className="text-xs text-slate-500">Fecha
               <input type="date" value={mFecha} onChange={(e) => setMFecha(e.target.value)} className={`${inp} block mt-1`} />
@@ -491,6 +497,7 @@ export default function CajaPage() {
             </label>
             <button onClick={agregarMov} className="text-sm bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700">+ Agregar</button>
           </div>
+)}
 
           <div className="flex items-center gap-3 mb-2 text-xs text-slate-500">
             <span>Ver:</span>
@@ -514,21 +521,21 @@ export default function CajaPage() {
                   const auto = m.origen === 'chatarra'
                   return (
                     <tr key={m.id} className="border-t border-slate-100">
-                      <td className="py-1.5 pr-3 whitespace-nowrap"><EditCell canEdit={!auto} type="date" value={m.fecha} display={fechaAR(m.fecha)} onSave={(v) => v && editarMov(m, { fecha: v })} /></td>
+                      <td className="py-1.5 pr-3 whitespace-nowrap"><EditCell canEdit={!auto && !soloVer} type="date" value={m.fecha} display={fechaAR(m.fecha)} onSave={(v) => v && editarMov(m, { fecha: v })} /></td>
                       <td className="py-1.5 pr-3">
-                        <EditCell canEdit={!auto} value={m.detalle} onSave={(v) => v.trim() && editarMov(m, { detalle: v.trim() })} />
+                        <EditCell canEdit={!auto && !soloVer} value={m.detalle} onSave={(v) => v.trim() && editarMov(m, { detalle: v.trim() })} />
                         {auto && <span className="ml-2 text-[10px] text-slate-400 border border-slate-200 rounded px-1">automático · se edita en Venta de chatarra</span>}
                       </td>
                       <td className="py-1.5 pr-3 text-right text-emerald-700">
-                        {m.tipo === 'ingreso' ? <EditCell canEdit={!auto} type="number" align="right" value={String(m.monto)} display={plata(m.monto)}
+                        {m.tipo === 'ingreso' ? <EditCell canEdit={!auto && !soloVer} type="number" align="right" value={String(m.monto)} display={plata(m.monto)}
                           onSave={(v) => { const n = aNumero(v); if (isNaN(n) || n <= 0) { alert('Ingresá un monto válido.'); return } editarMov(m, { monto: n }) }} /> : ''}
                       </td>
                       <td className="py-1.5 pr-3 text-right text-red-600">
-                        {m.tipo === 'egreso' ? <EditCell type="number" align="right" value={String(m.monto)} display={plata(m.monto)}
+                        {m.tipo === 'egreso' ? <EditCell canEdit={!soloVer} type="number" align="right" value={String(m.monto)} display={plata(m.monto)}
                           onSave={(v) => { const n = aNumero(v); if (isNaN(n) || n <= 0) { alert('Ingresá un monto válido.'); return } editarMov(m, { monto: n }) }} /> : ''}
                       </td>
                       <td className="py-1.5 pr-3 text-right font-medium">{plata(m.saldo)}</td>
-                      <td className="py-1.5 text-xs">{!auto && <button onClick={() => borrarMov(m)} className="text-slate-400 hover:text-red-600">eliminar</button>}</td>
+                      <td className="py-1.5 text-xs">{!auto && !soloVer && <button onClick={() => borrarMov(m)} className="text-slate-400 hover:text-red-600">eliminar</button>}</td>
                     </tr>
                   )
                 })}
@@ -551,6 +558,7 @@ export default function CajaPage() {
               <div><div className="text-xs text-slate-400">Debería haber (según el sistema)</div><div className="text-xl font-semibold text-slate-800">{plata(saldoCaja)}</div></div>
               <div><div className="text-xs text-slate-400">Diferencia</div><div className={`text-xl font-semibold ${diferencia === 0 ? 'text-emerald-600' : 'text-red-600'}`}>{plata(diferencia)}</div></div>
             </div>
+{!soloVer && (
             <div className="flex flex-wrap items-end gap-3">
               <label className="text-xs text-slate-500">Fecha
                 <input type="date" value={aFecha} onChange={(e) => setAFecha(e.target.value)} className={`${inp} block mt-1`} />
@@ -560,6 +568,7 @@ export default function CajaPage() {
               </label>
               <button onClick={guardarArqueo} className="text-sm bg-slate-800 text-white px-4 py-1.5 rounded-md hover:bg-slate-700">Guardar este conteo</button>
             </div>
+)}
 
             {arqueos.length > 0 && (
               <table className="w-full max-w-2xl text-sm border-collapse mt-5">
@@ -574,7 +583,7 @@ export default function CajaPage() {
                         <td className="py-1.5 pr-3 text-right">{plata(a.saldo_sistema)}</td>
                         <td className={`py-1.5 pr-3 text-right font-medium ${d === 0 ? 'text-emerald-600' : 'text-red-600'}`}>{plata(d)}</td>
                         <td className="py-1.5 pr-3 text-slate-500">{a.nota || ''}</td>
-                        <td className="py-1.5 text-xs"><button onClick={() => borrarArqueo(a)} className="text-slate-400 hover:text-red-600">eliminar</button></td>
+                        <td className="py-1.5 text-xs">{!soloVer && <button onClick={() => borrarArqueo(a)} className="text-slate-400 hover:text-red-600">eliminar</button>}</td>
                       </tr>
                     )
                   })}

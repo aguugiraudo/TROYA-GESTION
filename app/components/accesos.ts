@@ -36,7 +36,7 @@ export const MODULOS: Modulo[] = [
   { href: '/mejora-continua', label: 'Proyectos de mejora', grupo: 'Mejora continua', edicion: true, defecto: { perfil_2: E, perfil_3: V, perfil_4: N } },
   { href: '/historial', label: 'Historial de Órdenes', grupo: 'Reportes', edicion: false, defecto: { perfil_2: V, perfil_3: V, perfil_4: N } },
   { href: '/rendimiento', label: 'Rendimiento de Operarios', grupo: 'Reportes', edicion: true, defecto: { perfil_2: V, perfil_3: V, perfil_4: N } },
-  { href: '/caja', label: 'Caja y Chatarra', grupo: 'Reportes', edicion: true, fijo: true, defecto: { perfil_2: N, perfil_3: N, perfil_4: N } },
+  { href: '/caja', label: 'Caja y Chatarra', grupo: 'Reportes', edicion: true, defecto: { perfil_2: N, perfil_3: N, perfil_4: N } },
   { href: '/dashboard', label: 'Dashboard', grupo: 'Reportes', edicion: false, defecto: { perfil_2: N, perfil_3: V, perfil_4: N } },
 ]
 
