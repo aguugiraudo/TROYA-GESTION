@@ -47,21 +47,27 @@ const groups = [
     ],
   },
   {
+    key: 'mejora',
+    label: 'Mejora continua',
+    tabs: [
+      { href: '/mantenimiento', label: 'Mantenimiento', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
+      { href: '/mejora-continua', label: 'Proyectos de mejora', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
+    ],
+  },
+  {
     key: 'reportes',
     label: 'Reportes',
     tabs: [
       { href: '/historial', label: 'Historial de Órdenes', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
       { href: '/rendimiento', label: 'Rendimiento de Operarios', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
+      { href: '/caja', label: 'Caja y Chatarra', roles: ['perfil_1'] },
+      { href: '/dashboard', label: 'Dashboard', roles: ['perfil_1', 'perfil_3'] },
     ],
   },
 ]
 
-const standalone = [
-  { href: '/mantenimiento', label: 'Mantenimiento', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
-  { href: '/mejora-continua', label: 'Mejora continua', roles: ['perfil_1', 'perfil_2', 'perfil_3'] },
-  { href: '/caja', label: 'Caja y Chatarra', roles: ['perfil_1'] },
-    { href: '/dashboard', label: 'Dashboard', roles: ['perfil_1', 'perfil_3'] },
-]
+// Ya no quedan botones sueltos: todo está dentro de un menú
+const standalone: { href: string; label: string; roles: string[] }[] = []
 
 export default function Nav() {
   const pathname = usePathname()
