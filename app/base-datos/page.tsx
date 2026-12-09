@@ -481,8 +481,28 @@ export default function CatalogoProductosPage() {
     if (error) alert('El tiempo se guardó, pero no se pudo registrar en el historial: ' + error.message)
   }
 
+  // Quita del todo el tiempo del producto en un sector (la base no admite 0 minutos, por eso se borra)
+  async function quitarTiempoProducto(rowId: string) {
+    if (!selectedProduct) return
+    if (!window.confirm('¿Quitar el tiempo de este sector para este producto?\n\nSe borra el tiempo y su historial de cambios.')) {
+      fetchProductDetail(selectedProduct.id)
+      return
+    }
+    await supabase.from('standard_time_updates').delete().eq('catalog_time_id', rowId)
+    const { error } = await supabase.from('catalog_times').delete().eq('id', rowId)
+    if (error) {
+      // Si tiene tareas del día asociadas no se puede borrar: queda en un valor mínimo que el sistema ignora
+      const { error: e2 } = await supabase.from('catalog_times').update({ standard_time_minutes: 0.01 }).eq('id', rowId)
+      if (e2) alert('No se pudo quitar el tiempo: ' + error.message)
+      else alert('Este tiempo tiene tareas del día asociadas en Turnos y Operarios, así que no se pudo borrar del todo. Quedó en 0,01 minutos, que el sistema ignora.')
+    }
+    fetchProductDetail(selectedProduct.id)
+  }
+
   async function saveProductTime(sectorId: string, existingId: string | null, minutes: number) {
     if (!selectedProduct) return
+    if (existingId && !(minutes > 0)) { quitarTiempoProducto(existingId); return }
+    if (!existingId && !(minutes > 0)) { alert('Ingresá un tiempo mayor a 0.'); return }
     if (existingId) {
       const oldMin = productTimes.find((t) => t.id === existingId)?.standard_time_minutes ?? null
       const { error } = await supabase.from('catalog_times').update({ standard_time_minutes: minutes }).eq('id', existingId)
@@ -497,6 +517,11 @@ export default function CatalogoProductosPage() {
   }
 
   async function saveComponentTime(rowId: string, minutes: number) {
+    if (!(minutes > 0)) {
+      alert('El tiempo tiene que ser mayor a 0. Para sacar una pieza usá el botón Eliminar.')
+      if (selectedProduct) fetchProductDetail(selectedProduct.id)
+      return
+    }
     const oldMin = componentTimes.find((t) => t.id === rowId)?.standard_time_minutes ?? null
     const { error } = await supabase.from('catalog_times').update({ standard_time_minutes: minutes }).eq('id', rowId)
     if (error) { alert('No se pudo guardar el tiempo: ' + error.message); return }
@@ -749,6 +774,11 @@ export default function CatalogoProductosPage() {
                           <button onClick={() => openTimeHistory(productRow.id)} className="text-[10px] font-medium uppercase tracking-wide text-slate-400 hover:text-slate-600 transition-colors">
                             Ver historial
                           </button>
+                          {canEdit && (
+                            <button onClick={() => quitarTiempoProducto(productRow.id)} className="text-[10px] font-medium uppercase tracking-wide text-red-400 hover:text-red-600 transition-colors">
+                              Quitar tiempo
+                            </button>
+                          )}
                         </div>
                       ) : canEdit ? (
                         <div className="flex items-center justify-center gap-1">
