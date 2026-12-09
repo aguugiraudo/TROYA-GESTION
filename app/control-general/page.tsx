@@ -162,11 +162,10 @@ export default function ControlGeneralPage() {
   const modalRows = modalInfo ? rowsFor(modalInfo.orderId, modalInfo.sectorId) : []
 
   // Solo se muestran los sectores/procesos por los que pasa alguna orden activa.
-  // Los procesos de terminación del inoxidable (limpieza, pulido, cierre) se agrupan bajo un solo encabezado.
-  const PROCESO_RE = /limpieza|pulid|cierre/i
+  // Todos los sectores se muestran como columnas normales (sin agrupar).
   const usados = new Set<string>(progressRows.map((r: any) => r.sector_id))
   const visibleSectors = sectors.filter((s) => usados.has(s.id))
-  const esProceso = (s: any) => PROCESO_RE.test(s.name)
+  const esProceso = (_s: any) => false
   const nombreCorto = (n: string) => (/cierre/i.test(n) ? 'Cierre' : /limpieza/i.test(n) ? 'Limpieza' : n)
   const procesos = visibleSectors.filter(esProceso)
   const primerProcesoId = procesos.length > 0 ? procesos[0].id : null
