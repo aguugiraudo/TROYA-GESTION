@@ -143,6 +143,8 @@ export default function RevisionProductos() {
       const filas: Record<string, { sector: any; entero: number | null; partes: { comp: any; min: number }[] }> = {}
       const fila = (sid: string) => (filas[sid] = filas[sid] || { sector: secPorId[sid] || { id: sid, name: '(sector borrado)', sequence_no: 999 }, entero: null, partes: [] })
       ;(tProd[p.id] || []).forEach((t) => {
+        // Un tiempo de producto entero en 0,01 min es uno ya retirado (no se pudo borrar por tener historial): no se cuenta
+        if (Number(t.standard_time_minutes || 0) <= 0.01) return
         const f = fila(t.sector_id)
         f.entero = (f.entero || 0) + Number(t.standard_time_minutes || 0)
       })
