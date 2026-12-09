@@ -69,7 +69,7 @@ export default function CatalogoProductosPage() {
 
     const { data: compsData } = await supabase
       .from('components').select('*').eq('product_id', productId).order('name')
-    setComponents(compsData || [])
+    setComponents(((compsData || []) as any[]).slice().sort((a: any, b: any) => (a.orden ?? 9999) - (b.orden ?? 9999) || String(a.name).localeCompare(String(b.name))))
 
     const compIds = (compsData || []).map((c: any) => c.id)
     if (compIds.length > 0) {
@@ -560,6 +560,21 @@ export default function CatalogoProductosPage() {
     if (selectedProduct) fetchProductDetail(selectedProduct.id)
   }
 
+  // Cambia de lugar dos piezas (la que se toca y su vecina): se intercambia su número de orden.
+  async function moverComponente(idA: string, idB?: string) {
+    if (!idB || !selectedProduct) return
+    // se numeran todas las piezas del producto en el orden actual, así no hay números repetidos ni vacíos
+    const nuevo = components.map((c, i) => ({ id: c.id, orden: i + 1 }))
+    const a = nuevo.find((x) => x.id === idA); const b = nuevo.find((x) => x.id === idB)
+    if (!a || !b) return
+    const tmp = a.orden; a.orden = b.orden; b.orden = tmp
+    for (const x of nuevo) {
+      const { error } = await supabase.from('components').update({ orden: x.orden }).eq('id', x.id)
+      if (error) { alert('No se pudo guardar el orden. ¿Corriste el SQL de orden de piezas? ' + error.message); return }
+    }
+    fetchProductDetail(selectedProduct.id)
+  }
+
   async function addComponent() {
     if (!selectedProduct || !modalSector) return
     if (!newComponentName.trim() || !newComponentTime) {
@@ -570,6 +585,7 @@ export default function CatalogoProductosPage() {
     const { data: comp, error: e1 } = await supabase.from('components').insert({
       product_id: selectedProduct.id, code: codeSlug, name: newComponentName.trim(),
       qty_per_product: parseFloat(newComponentQty || '1'),
+      ...(components.some((c: any) => 'orden' in c) ? { orden: components.length + 1 } : {}),
     }).select().single()
     if (e1) { alert('Error al crear el componente: ' + e1.message); return }
 
@@ -895,12 +911,18 @@ export default function CatalogoProductosPage() {
             </div>
 
             <div className="mt-4 space-y-2 max-h-64 overflow-y-auto">
-              {componentTimes.filter((t) => t.sector_id === modalSector.id).map((t) => {
+              {componentTimes.filter((t) => t.sector_id === modalSector.id).slice().sort((x: any, y: any) => components.findIndex((c) => c.id === x.component_id) - components.findIndex((c) => c.id === y.component_id)).map((t, idx, lista) => {
                 const comp = components.find((c) => c.id === t.component_id)
                 if (!comp) return null
                 return (
                   <div key={t.id} className="flex items-center justify-between gap-3 border-b border-slate-100 pb-2">
-                    <div>
+                    {canEdit && lista.length > 1 && (
+                      <div className="flex flex-col -my-1">
+                        <button onClick={() => moverComponente(comp.id, lista[idx - 1]?.component_id)} disabled={idx === 0} title="Subir (va antes)" className="text-[10px] leading-none text-slate-400 hover:text-slate-700 disabled:opacity-20 disabled:cursor-not-allowed">▲</button>
+                        <button onClick={() => moverComponente(comp.id, lista[idx + 1]?.component_id)} disabled={idx === lista.length - 1} title="Bajar (va después)" className="text-[10px] leading-none text-slate-400 hover:text-slate-700 disabled:opacity-20 disabled:cursor-not-allowed">▼</button>
+                      </div>
+                    )}
+                    <div className="flex-1">
                       {canEdit ? (
                         <input
                           type="text"

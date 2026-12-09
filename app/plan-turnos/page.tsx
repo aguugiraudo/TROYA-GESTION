@@ -105,7 +105,15 @@ export default function PlanTurnosPage() {
 
     const orderIds = (ordersData || []).map((o: any) => o.id)
     if (orderIds.length > 0) {
-      const { data: progressData } = await supabase.from('order_progress_detail').select('*').in('order_id', orderIds)
+      const { data: progressRaw } = await supabase.from('order_progress_detail').select('*').in('order_id', orderIds)
+      // Orden de las piezas dentro del sector (columna components.orden; si todavía no existe, queda por nombre)
+      const compIds = Array.from(new Set((progressRaw || []).map((r: any) => r.component_id).filter(Boolean)))
+      const ordenPorComp: Record<string, number> = {}
+      if (compIds.length > 0) {
+        const { data: cs } = await supabase.from('components').select('id, orden').in('id', compIds as string[])
+        ;(cs || []).forEach((c: any) => { ordenPorComp[c.id] = c.orden ?? 9999 })
+      }
+      const progressData = (progressRaw || []).map((r: any) => ({ ...r, component_orden: ordenPorComp[r.component_id] ?? 9999 }))
       setProgressRows(progressData || [])
     }
   }
@@ -223,7 +231,7 @@ export default function PlanTurnosPage() {
     : []
 
   const rowsForOrderSector = (fSector && fOrder && !isSpecial)
-    ? progressRows.filter((r) => r.order_id === fOrder && r.sector_id === fSector)
+    ? progressRows.filter((r) => r.order_id === fOrder && r.sector_id === fSector).sort((a: any, b: any) => (a.component_orden ?? 9999) - (b.component_orden ?? 9999) || String(a.component_name || '').localeCompare(String(b.component_name || '')))
     : []
   const needsComponent = !isLaserNidoFlow && (rowsForOrderSector.length > 1 || (rowsForOrderSector[0]?.target_type === 'component'))
   const selectedRow = needsComponent
