@@ -66,6 +66,8 @@ function columnasPorDefecto(sector: string, tipo: string): Record<string, boolea
 
 // Check de embalaje: cuántos check entran por hoja (columnas x filas sobre una hoja A4 apaisada)
 const DISTRIBUCION: Record<number, [number, number]> = { 1: [1, 1], 2: [2, 1], 3: [3, 1], 4: [2, 2], 6: [3, 2] }
+const ENCABEZADO_CHECK = 13   // mm: logo, OP, fecha y producto
+const TITULOS_CHECK = 7      // mm: títulos de las columnas (pueden ir en 2 renglones)
 type CheckItem = { descripcion: string; cantidad: string }
 
 type Row = { key: string; cells: Record<string, any>; nombre: string; cantidad: number }
@@ -196,10 +198,12 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
   const unidadesCheck = Math.max(0, Math.min(500, Math.round(Number(order.lot_quantity) || 0)))
   const [colsCheck, filasCheck] = DISTRIBUCION[porHoja] || [2, 1]
   const celdaH = 194 / filasCheck - 3 * (filasCheck - 1) / filasCheck          // alto de cada check (mm)
-  const encabezadoH = 15                                                      // título + títulos de columnas (mm)
-  const filaH = (celdaH - encabezadoH) / (checkItems.length + 1.5)           // alto de cada fila (mm), con un poco de aire
-  const fuenteCheck = Math.max(5, Math.min(9, filaH * 1.35))
-  const checkLegible = filaH >= 4.3
+  const encabezadoH = ENCABEZADO_CHECK + TITULOS_CHECK                          // logo/OP/producto + títulos de columnas (mm)
+  const filaDisp = (celdaH - encabezadoH - 1) / (checkItems.length + 1)          // alto disponible por fila (mm)
+  const filaH = Math.min(9, filaDisp)                                          // alto de cada fila (mm)
+  const altoCheck = encabezadoH + 1 + filaH * (checkItems.length + 1)          // alto real de cada check (mm)
+  const fuenteCheck = Math.max(5, Math.min(7.5, filaH * 1.0))                  // letra: entran 2 renglones por fila
+  const checkLegible = filaDisp >= 4.3
   const conObsCheck = colsCheck <= 2
   const paginasCheck: number[][] = []
   for (let i = 0; i < unidadesCheck; i += porHoja) paginasCheck.push(Array.from({ length: Math.min(porHoja, unidadesCheck - i) }, (_, k) => i + k + 1))
@@ -394,22 +398,32 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
               <div key={pi} className="check-pagina bg-white mx-auto my-4 shadow-sm border border-slate-200"
                 style={{ width: '281mm', height: '194mm', display: 'grid', gap: '3mm', gridTemplateColumns: `repeat(${colsCheck}, 1fr)`, gridTemplateRows: `repeat(${filasCheck}, ${celdaH}mm)` }}>
                 {pagina.map((n) => (
-                  <div key={n} className="check-cell border border-slate-900 bg-white" style={{ height: `${celdaH}mm`, fontSize: `${fuenteCheck}pt`, lineHeight: 1.1 }}>
-                    <div className="flex items-baseline justify-between gap-2 px-1.5 border-b border-slate-900" style={{ height: '7mm' }}>
-                      <span className="font-bold uppercase truncate" style={{ fontSize: '1.15em' }}>{producto ? producto.name : ''}</span>
-                      <span className="whitespace-nowrap font-semibold">{textoOP(order.order_number)} · {hoyCheck}</span>
+                  <div key={n} className="check-cell border border-slate-900 bg-white" style={{ height: `${altoCheck}mm`, fontSize: `${fuenteCheck}pt`, lineHeight: 1.1 }}>
+                    {/* Encabezado: logo + OP y fecha, y abajo el producto */}
+                    <div className="px-1.5 border-b border-slate-900" style={{ height: `${ENCABEZADO_CHECK}mm` }}>
+                      <div className="flex items-center justify-between" style={{ height: '8mm' }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src="/logo_troya_white.png" alt="Troya" style={{ height: '5.5mm', width: 'auto', filter: 'brightness(0)' }} />
+                        <span className="whitespace-nowrap" style={{ fontSize: '0.85em' }}>
+                          <span className="text-slate-500">N° de OP: </span><b>{textoOP(order.order_number).replace(/^OP\s*/i, '')}</b>
+                          <span className="text-slate-500 ml-2">Fecha: </span><b>{hoyCheck}</b>
+                        </span>
+                      </div>
+                      <div className="font-bold uppercase leading-tight" style={{ fontSize: '1.05em', height: '4.5mm' }}>
+                        <span className="text-slate-500 font-normal normal-case" style={{ fontSize: '0.8em' }}>Producto: </span>{producto ? producto.name : ''}
+                      </div>
                     </div>
                     <table className="w-full border-collapse" style={{ tableLayout: 'fixed' }}>
                       <colgroup>
-                        <col style={{ width: '6mm' }} /><col /><col style={{ width: '9mm' }} />
-                        <col style={{ width: '6mm' }} /><col style={{ width: conObsCheck ? '13mm' : '10mm' }} />
-                        <col style={{ width: '6mm' }} /><col style={{ width: conObsCheck ? '13mm' : '10mm' }} />
+                        <col style={{ width: conObsCheck ? '7mm' : '6mm' }} /><col /><col style={{ width: conObsCheck ? '11mm' : '8.5mm' }} />
+                        <col style={{ width: conObsCheck ? '13mm' : '10.5mm' }} /><col style={{ width: conObsCheck ? '15mm' : '10mm' }} />
+                        <col style={{ width: conObsCheck ? '13mm' : '10.5mm' }} /><col style={{ width: conObsCheck ? '15mm' : '10mm' }} />
                         {conObsCheck && <col style={{ width: '17mm' }} />}
                       </colgroup>
                       <thead>
-                        <tr style={{ height: '8mm' }}>
-                          {['Ítem', 'Descripción del componente', 'Cant.', 'Prep.', 'Preparó', 'Ctrl.', 'Controló'].concat(conObsCheck ? ['Observ.'] : []).map((t, i) => (
-                            <th key={i} className="border border-slate-500 font-semibold uppercase text-slate-700" style={{ fontSize: '0.8em', padding: '0 0.5mm', textAlign: i === 1 ? 'left' : 'center' }}>{t}</th>
+                        <tr style={{ height: `${TITULOS_CHECK}mm` }}>
+                          {['Ítem', 'Descripción del componente', conObsCheck ? 'Cantidad' : 'Cant.', 'Preparado', 'Preparó', 'Controlado', 'Controló'].concat(conObsCheck ? ['Observaciones'] : []).map((t, i) => (
+                            <th key={i} className="border border-slate-500 font-semibold text-slate-700" style={{ fontSize: conObsCheck ? '0.8em' : '0.72em', lineHeight: 1.05, padding: '0 0.2mm', textAlign: i === 1 ? 'left' : 'center', overflow: 'hidden', wordBreak: 'normal' }}>{t}</th>
                           ))}
                         </tr>
                       </thead>
@@ -417,10 +431,12 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
                         {checkItems.map((it, i) => (
                           <tr key={i} style={{ height: `${filaH}mm` }}>
                             <td className="border border-slate-500 text-center">{i + 1}</td>
-                            <td className="border border-slate-500 px-1 font-medium" style={{ overflow: 'hidden' }}>{it.descripcion}</td>
+                            <td className="border border-slate-500 px-1 font-medium"><div style={{ display: '-webkit-box', WebkitLineClamp: conObsCheck ? 2 : 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{it.descripcion}</div></td>
                             <td className="border border-slate-500 text-center font-bold">{it.cantidad}</td>
-                            <td className="border border-slate-500"></td><td className="border border-slate-500"></td>
-                            <td className="border border-slate-500"></td><td className="border border-slate-500"></td>
+                            <td className="border border-slate-500 text-center"><span style={{ display: 'inline-block', width: '3.2mm', height: '3.2mm', border: '0.3mm solid #475569', borderRadius: '0.5mm', verticalAlign: 'middle' }}></span></td>
+                            <td className="border border-slate-500"></td>
+                            <td className="border border-slate-500 text-center"><span style={{ display: 'inline-block', width: '3.2mm', height: '3.2mm', border: '0.3mm solid #475569', borderRadius: '0.5mm', verticalAlign: 'middle' }}></span></td>
+                            <td className="border border-slate-500"></td>
                             {conObsCheck && <td className="border border-slate-500"></td>}
                           </tr>
                         ))}
