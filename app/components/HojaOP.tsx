@@ -240,56 +240,75 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
             <button onClick={onClose} className="text-xs bg-slate-100 text-slate-600 px-3 py-1.5 rounded-md hover:bg-slate-200 ml-auto">Cerrar</button>
           </div>
           {!loading && (
-            <div className="mt-2 space-y-1 text-xs text-slate-500">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-                <label className="flex items-center gap-1">Bloques de registro (fecha / cant. / firma)
-                  <select value={nReg} onChange={(e) => setNReg(parseInt(e.target.value))} className="border border-slate-300 rounded px-1 py-0.5">
-                    {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
-                  </select>
-                </label>
-                <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={separar} onChange={(e) => setSeparar(e.target.checked)} />Una hoja por sector</label>
-                {checkItems.length > 0 && (
-                  <>
-                    <label className="flex items-center gap-1 cursor-pointer font-medium text-slate-700"><input type="checkbox" checked={checkOn} onChange={(e) => setCheckOn(e.target.checked)} />Check de embalaje ({unidadesCheck} {unidadesCheck === 1 ? 'check' : 'checks'}, uno por producto)</label>
-                    {checkOn && (
-                      <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={soloCheck} onChange={(e) => setSoloCheck(e.target.checked)} />Solo el check (sin la hoja de la OP)</label>
-                    )}
-                    {checkOn && (
-                      <label className="flex items-center gap-1">Checks por hoja
-                        <select value={porHoja} onChange={(e) => setPorHoja(parseInt(e.target.value))} className="border border-slate-300 rounded px-1 py-0.5">
-                          {[1, 2, 3, 4, 6].map((n) => <option key={n} value={n}>{n}</option>)}
-                        </select>
-                        <span className={checkLegible ? 'text-slate-400' : 'text-amber-700'}>{checkLegible ? `(${paginasCheck.length} ${paginasCheck.length === 1 ? 'hoja' : 'hojas'})` : 'Con tantos por hoja la letra queda muy chica: probá con menos'}</span>
-                      </label>
-                    )}
-                  </>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className="font-medium text-slate-700">Sectores:</span>
-                {hojas.map((h) => (
-                  <label key={h.sectorId} className="flex items-center gap-1 cursor-pointer">
-                    <input type="checkbox" checked={!!hojasOn[h.sectorId]} onChange={(e) => setHojasOn((p) => ({ ...p, [h.sectorId]: e.target.checked }))} />{h.sector}
+            <div className="mt-3 flex flex-wrap items-stretch gap-4 text-xs text-slate-600">
+              {/* Hoja de la OP */}
+              <div className="flex-1 min-w-[420px] rounded-lg border border-slate-200 px-4 py-3 space-y-2">
+                <div className="text-sm font-semibold text-slate-800">Hoja de la OP</div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                  <label className="flex items-center gap-1">Bloques de registro (fecha / cant. / firma)
+                    <select value={nReg} onChange={(e) => setNReg(parseInt(e.target.value))} className="border border-slate-300 rounded px-1 py-0.5">
+                      {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+                    </select>
                   </label>
-                ))}
-              </div>
-              <details>
-                <summary className="cursor-pointer text-slate-600">Columnas de cada sector</summary>
-                <div className="mt-1 space-y-1">
+                  <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={separar} onChange={(e) => setSeparar(e.target.checked)} />Una hoja por sector</label>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span className="font-medium text-slate-700">Sectores:</span>
                   {hojas.map((h) => (
-                    <div key={h.sectorId} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                      <span className="font-medium text-slate-700 w-28">{h.sector}</span>
-                      {posibles(h).map((c) => (
-                        <label key={c.key} className="flex items-center gap-1 cursor-pointer">
-                          <input type="checkbox" checked={!!(colsPorHoja[h.sectorId] || {})[c.key]}
-                            onChange={(e) => setColsPorHoja((prev) => ({ ...prev, [h.sectorId]: { ...(prev[h.sectorId] || {}), [c.key]: e.target.checked } }))} />{c.label}
-                        </label>
-                      ))}
-                    </div>
+                    <label key={h.sectorId} className="flex items-center gap-1 cursor-pointer">
+                      <input type="checkbox" checked={!!hojasOn[h.sectorId]} onChange={(e) => setHojasOn((p) => ({ ...p, [h.sectorId]: e.target.checked }))} />{h.sector}
+                    </label>
                   ))}
                 </div>
-              </details>
-              {sinDespiece && <p className="text-amber-700">Este producto todavía no tiene despiece cargado: solo sale el embalaje. Completalo en Ingeniería → Despiece.</p>}
+                <details>
+                  <summary className="cursor-pointer text-slate-600">Columnas de cada sector</summary>
+                  <div className="mt-1 space-y-1">
+                    {hojas.map((h) => (
+                      <div key={h.sectorId} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span className="font-medium text-slate-700 w-28">{h.sector}</span>
+                        {posibles(h).map((c) => (
+                          <label key={c.key} className="flex items-center gap-1 cursor-pointer">
+                            <input type="checkbox" checked={!!(colsPorHoja[h.sectorId] || {})[c.key]}
+                              onChange={(e) => setColsPorHoja((prev) => ({ ...prev, [h.sectorId]: { ...(prev[h.sectorId] || {}), [c.key]: e.target.checked } }))} />{c.label}
+                          </label>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+                {sinDespiece && <p className="text-amber-700">Este producto todavía no tiene despiece cargado: solo sale el embalaje. Completalo en Ingeniería → Despiece.</p>}
+              </div>
+
+              {/* Check de embalaje: panel aparte, recuadrado */}
+              {checkItems.length > 0 && (
+                <div className={`w-[340px] rounded-lg border-2 px-4 py-3 space-y-2.5 ${checkOn ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm font-semibold text-slate-800">Check de embalaje</div>
+                    <button type="button" role="switch" aria-checked={checkOn} onClick={() => setCheckOn(!checkOn)}
+                      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${checkOn ? 'bg-blue-600' : 'bg-slate-300'}`}>
+                      <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${checkOn ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                    </button>
+                  </div>
+                  <p className="text-slate-500">Un check por cada producto de la OP, para acompañar a cada unidad: <b className="text-slate-700">{unidadesCheck} {unidadesCheck === 1 ? 'check' : 'checks'}</b>.</p>
+                  {checkOn && (
+                    <>
+                      <div>
+                        <div className="mb-1 font-medium text-slate-700">Checks por hoja</div>
+                        <div className="inline-flex overflow-hidden rounded-md border border-slate-300 bg-white">
+                          {[1, 2, 3, 4, 6].map((n) => (
+                            <button key={n} type="button" onClick={() => setPorHoja(n)}
+                              className={`px-3 py-1 text-xs font-medium border-r border-slate-300 last:border-r-0 ${porHoja === n ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{n}</button>
+                          ))}
+                        </div>
+                        <span className={`ml-3 ${checkLegible ? 'text-slate-500' : 'text-amber-700 font-medium'}`}>
+                          {checkLegible ? `${paginasCheck.length} ${paginasCheck.length === 1 ? 'hoja' : 'hojas'}` : 'La letra queda muy chica: probá con menos por hoja'}
+                        </span>
+                      </div>
+                      <label className="flex items-center gap-1.5 cursor-pointer text-slate-700"><input type="checkbox" checked={soloCheck} onChange={(e) => setSoloCheck(e.target.checked)} />Imprimir solo el check (sin la hoja de la OP)</label>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
