@@ -85,6 +85,7 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
   const [checkItems, setCheckItems] = useState<CheckItem[]>([])
   const [checkOn, setCheckOn] = useState(false)
   const [porHoja, setPorHoja] = useState(2)
+  const [soloCheck, setSoloCheck] = useState(false)
 
   useEffect(() => { setMontado(true); armar() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [])
 
@@ -247,6 +248,9 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
                   <>
                     <label className="flex items-center gap-1 cursor-pointer font-medium text-slate-700"><input type="checkbox" checked={checkOn} onChange={(e) => setCheckOn(e.target.checked)} />Check de embalaje ({unidadesCheck} {unidadesCheck === 1 ? 'check' : 'checks'}, uno por producto)</label>
                     {checkOn && (
+                      <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={soloCheck} onChange={(e) => setSoloCheck(e.target.checked)} />Solo el check (sin la hoja de la OP)</label>
+                    )}
+                    {checkOn && (
                       <label className="flex items-center gap-1">Checks por hoja
                         <select value={porHoja} onChange={(e) => setPorHoja(parseInt(e.target.value))} className="border border-slate-300 rounded px-1 py-0.5">
                           {[1, 2, 3, 4, 6].map((n) => <option key={n} value={n}>{n}</option>)}
@@ -289,7 +293,7 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
         {loading && <p className="p-6 text-sm text-slate-500 no-print">Armando la hoja...</p>}
         {error && <p className="p-6 text-sm text-red-600 no-print">{error}</p>}
 
-        {!loading && !error && (
+        {!loading && !error && !(soloCheck && checkOn && checkItems.length > 0) && (
           <div className="sheet bg-white m-4 mt-3 p-8 shadow-sm border border-slate-200">
             {/* Franja superior: marca | sector no aplica acá (hay varios) | emisión */}
             <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-300">
@@ -385,7 +389,7 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
         )}
 
         {!loading && !error && checkOn && checkItems.length > 0 && (
-          <div className="check-bloque">
+          <div className={soloCheck ? '' : 'check-bloque'}>
             {paginasCheck.map((pagina, pi) => (
               <div key={pi} className="check-pagina bg-white mx-auto my-4 shadow-sm border border-slate-200"
                 style={{ width: '281mm', height: '194mm', display: 'grid', gap: '3mm', gridTemplateColumns: `repeat(${colsCheck}, 1fr)`, gridTemplateRows: `repeat(${filasCheck}, ${celdaH}mm)` }}>
