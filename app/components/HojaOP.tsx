@@ -64,6 +64,10 @@ function columnasPorDefecto(sector: string, tipo: string): Record<string, boolea
   return on
 }
 
+// Check de embalaje: cuántos check entran por hoja (columnas x filas sobre una hoja A4 apaisada)
+const DISTRIBUCION: Record<number, [number, number]> = { 1: [1, 1], 2: [2, 1], 3: [3, 1], 4: [2, 2], 6: [3, 2] }
+type CheckItem = { descripcion: string; cantidad: string }
+
 type Row = { key: string; cells: Record<string, any>; nombre: string; cantidad: number }
 type Sheet = { sectorId: string; sector: string; tipo: 'pieza' | 'grupo' | 'producto'; rows: Row[] }
 
@@ -78,6 +82,9 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
   const [producto, setProducto] = useState<any>(null)
   const [sinDespiece, setSinDespiece] = useState(false)
   const [montado, setMontado] = useState(false)
+  const [checkItems, setCheckItems] = useState<CheckItem[]>([])
+  const [checkOn, setCheckOn] = useState(false)
+  const [porHoja, setPorHoja] = useState(2)
 
   useEffect(() => { setMontado(true); armar() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [])
 
@@ -92,6 +99,10 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
     ])
     if (e1) { setError('No se pudo leer el despiece: ' + e1.message); setLoading(false); return }
     setProducto(prod)
+    // Lista de componentes del check de embalaje (si la tabla todavía no existe, simplemente no hay check)
+    const { data: ci } = await supabase.from('embalaje_check_items').select('descripcion, cantidad, orden').eq('product_id', pid).order('orden')
+    setCheckItems((ci || []) as CheckItem[])
+    setCheckOn((ci || []).length > 0)
     const sectors = secs || []
     const matById: Record<string, any> = {}
     ;(mats || []).forEach((m: any) => { matById[m.id] = m })
@@ -179,6 +190,19 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
   function tituloNombre(h: Sheet) { return h.tipo === 'pieza' ? 'Pieza / observación' : h.tipo === 'grupo' ? 'Producto armado' : 'Producto' }
 
   const visibles = hojas.filter((h) => hojasOn[h.sectorId])
+
+  // Check de embalaje: un check por cada producto de la OP, repartidos en hojas sin cortar ninguno al medio
+  const unidadesCheck = Math.max(0, Math.min(500, Math.round(Number(order.lot_quantity) || 0)))
+  const [colsCheck, filasCheck] = DISTRIBUCION[porHoja] || [2, 1]
+  const celdaH = 194 / filasCheck - 3 * (filasCheck - 1) / filasCheck          // alto de cada check (mm)
+  const encabezadoH = 15                                                      // título + títulos de columnas (mm)
+  const filaH = (celdaH - encabezadoH) / (checkItems.length + 1.5)           // alto de cada fila (mm), con un poco de aire
+  const fuenteCheck = Math.max(5, Math.min(9, filaH * 1.35))
+  const checkLegible = filaH >= 4.3
+  const conObsCheck = colsCheck <= 2
+  const paginasCheck: number[][] = []
+  for (let i = 0; i < unidadesCheck; i += porHoja) paginasCheck.push(Array.from({ length: Math.min(porHoja, unidadesCheck - i) }, (_, k) => i + k + 1))
+  const hoyCheck = new Date().toLocaleDateString('es-AR')
   const microLabel = 'text-[10px] uppercase tracking-[0.2em] text-slate-400'
   const th = 'py-1 border border-slate-400 px-1.5 text-[11px] uppercase tracking-wider font-semibold text-slate-600'
 
@@ -186,11 +210,15 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
     <div className="op-portal">
       <style>{`
         @page { size: A4 landscape; margin: 8mm; }
+        .check-cell { break-inside: avoid; page-break-inside: avoid; overflow: hidden; }
         @media print {
           body > *:not(.op-portal) { display: none !important; }
           .preview-root { position: static !important; overflow: visible !important; height: auto !important; background: #fff !important; }
           .sheet { margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
           .no-print { display: none !important; }
+          .check-bloque { break-before: page; page-break-before: always; }
+          .check-pagina { break-after: page; page-break-after: always; margin: 0 !important; box-shadow: none !important; }
+          .check-pagina:last-child { break-after: auto; page-break-after: auto; }
           .sector-block.corto { break-inside: avoid; page-break-inside: avoid; }
           .sector-block.nuevo-pliego { break-before: page; page-break-before: always; }
           thead { display: table-header-group; }
@@ -203,7 +231,7 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
         <div className="no-print sticky top-0 bg-white border-b border-slate-200 px-6 py-3 z-10">
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-semibold text-slate-800">{textoOP(order.order_number)} · vista de impresión</span>
-            <button onClick={() => window.print()} disabled={loading || visibles.length === 0} className="text-xs bg-blue-600 text-white px-3 py-1.5 rounded-md hover:bg-blue-700 disabled:opacity-50">Imprimir</button>
+            <button onClick={() => window.print()} disabled={loading || (visibles.length === 0 && !(checkOn && checkItems.length > 0))} className="text-xs bg-blue-600 text-white px-3 py-1.5 rounded-md hover:bg-blue-700 disabled:opacity-50">Imprimir</button>
             <button onClick={onClose} className="text-xs bg-slate-100 text-slate-600 px-3 py-1.5 rounded-md hover:bg-slate-200 ml-auto">Cerrar</button>
           </div>
           {!loading && (
@@ -215,6 +243,19 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
                   </select>
                 </label>
                 <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={separar} onChange={(e) => setSeparar(e.target.checked)} />Una hoja por sector</label>
+                {checkItems.length > 0 && (
+                  <>
+                    <label className="flex items-center gap-1 cursor-pointer font-medium text-slate-700"><input type="checkbox" checked={checkOn} onChange={(e) => setCheckOn(e.target.checked)} />Check de embalaje ({unidadesCheck} {unidadesCheck === 1 ? 'check' : 'checks'}, uno por producto)</label>
+                    {checkOn && (
+                      <label className="flex items-center gap-1">Checks por hoja
+                        <select value={porHoja} onChange={(e) => setPorHoja(parseInt(e.target.value))} className="border border-slate-300 rounded px-1 py-0.5">
+                          {[1, 2, 3, 4, 6].map((n) => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                        <span className={checkLegible ? 'text-slate-400' : 'text-amber-700'}>{checkLegible ? `(${paginasCheck.length} ${paginasCheck.length === 1 ? 'hoja' : 'hojas'})` : 'Con tantos por hoja la letra queda muy chica: probá con menos'}</span>
+                      </label>
+                    )}
+                  </>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span className="font-medium text-slate-700">Sectores:</span>
@@ -340,6 +381,51 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
                 </div>
               )
             })}
+          </div>
+        )}
+
+        {!loading && !error && checkOn && checkItems.length > 0 && (
+          <div className="check-bloque">
+            {paginasCheck.map((pagina, pi) => (
+              <div key={pi} className="check-pagina bg-white mx-auto my-4 shadow-sm border border-slate-200"
+                style={{ width: '281mm', height: '194mm', display: 'grid', gap: '3mm', gridTemplateColumns: `repeat(${colsCheck}, 1fr)`, gridTemplateRows: `repeat(${filasCheck}, ${celdaH}mm)` }}>
+                {pagina.map((n) => (
+                  <div key={n} className="check-cell border border-slate-900 bg-white" style={{ height: `${celdaH}mm`, fontSize: `${fuenteCheck}pt`, lineHeight: 1.1 }}>
+                    <div className="flex items-baseline justify-between gap-2 px-1.5 border-b border-slate-900" style={{ height: '7mm' }}>
+                      <span className="font-bold uppercase truncate" style={{ fontSize: '1.15em' }}>{producto ? producto.name : ''}</span>
+                      <span className="whitespace-nowrap font-semibold">{textoOP(order.order_number)} · {hoyCheck}</span>
+                    </div>
+                    <table className="w-full border-collapse" style={{ tableLayout: 'fixed' }}>
+                      <colgroup>
+                        <col style={{ width: '6mm' }} /><col /><col style={{ width: '9mm' }} />
+                        <col style={{ width: '6mm' }} /><col style={{ width: conObsCheck ? '13mm' : '10mm' }} />
+                        <col style={{ width: '6mm' }} /><col style={{ width: conObsCheck ? '13mm' : '10mm' }} />
+                        {conObsCheck && <col style={{ width: '17mm' }} />}
+                      </colgroup>
+                      <thead>
+                        <tr style={{ height: '8mm' }}>
+                          {['Ítem', 'Descripción del componente', 'Cant.', 'Prep.', 'Preparó', 'Ctrl.', 'Controló'].concat(conObsCheck ? ['Observ.'] : []).map((t, i) => (
+                            <th key={i} className="border border-slate-500 font-semibold uppercase text-slate-700" style={{ fontSize: '0.8em', padding: '0 0.5mm', textAlign: i === 1 ? 'left' : 'center' }}>{t}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="uppercase">
+                        {checkItems.map((it, i) => (
+                          <tr key={i} style={{ height: `${filaH}mm` }}>
+                            <td className="border border-slate-500 text-center">{i + 1}</td>
+                            <td className="border border-slate-500 px-1 font-medium" style={{ overflow: 'hidden' }}>{it.descripcion}</td>
+                            <td className="border border-slate-500 text-center font-bold">{it.cantidad}</td>
+                            <td className="border border-slate-500"></td><td className="border border-slate-500"></td>
+                            <td className="border border-slate-500"></td><td className="border border-slate-500"></td>
+                            {conObsCheck && <td className="border border-slate-500"></td>}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+              </div>
+            ))}
           </div>
         )}
       </div>
