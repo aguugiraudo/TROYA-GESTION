@@ -78,7 +78,15 @@ type LaserServiceEntry = {
   renglonId?: string
   codigo?: string
   detalle?: string
+  // Doble control del encargado al asignar (igual que en Seguimiento al pasar a En proceso)
+  pideTrayectoria?: boolean
+  pidePlano?: boolean
+  tieneTrayectoria?: boolean
+  tienePlano?: boolean
 }
+
+function usaCorteTipo(t: string) { return TIPOS_POR_ETAPA.corte.includes(t) }
+function usaPlegadoTipo(t: string) { return TIPOS_POR_ETAPA.plegado.includes(t) }
 
 type ServicioAProgramar = {
   renglonId: string
@@ -90,6 +98,11 @@ type ServicioAProgramar = {
   estadoCorte: 'cortado' | 'programado' | 'sin_programar' | 'no_lleva'
   pendienteDesde: string | null // dd/mm de la última vez que se programó y no se hizo
   programadoHoy: boolean
+  // Igual que el "verde" de Seguimiento: solo se programa lo que tiene impreso
+  // lo que necesita (trayectoria si lleva corte, plano si lleva plegado)
+  listo: boolean
+  falta: string
+  estado: string
 }
 
 async function cargarServiciosAProgramar(etapa: Etapa, planDate: string): Promise<ServicioAProgramar[]> {
@@ -98,7 +111,7 @@ async function cargarServiciosAProgramar(etapa: Etapa, planDate: string): Promis
   const { data, error } = await supabase
     .schema('servicios')
     .from('renglones')
-    .select('id, tipo_servicio, segundos_programa, cant_piezas, operario_corto, operario_plego, operario_soldo, servicios(codigo, factu_cliente_ocasional_nombre, clientes(razon_social)), materiales(nombre)')
+    .select('id, estado, tipo_servicio, segundos_programa, cant_piezas, trayectoria_impresa, plano_impreso, operario_corto, operario_plego, operario_soldo, servicios(codigo, factu_cliente_ocasional_nombre, clientes(razon_social)), materiales(nombre)')
     .in('estado', ['Aprobado', 'En proceso'])
     .in('tipo_servicio', TIPOS_POR_ETAPA[etapa])
   if (error) throw new Error(error.message)
@@ -133,7 +146,12 @@ async function cargarServiciosAProgramar(etapa: Etapa, planDate: string): Promis
         else if (tareas.some((t) => t.etapa === 'corte')) estadoCorte = 'programado'
         else estadoCorte = 'sin_programar'
       }
+      const faltaTray = usaCorteTipo(f.tipo_servicio) && !f.trayectoria_impresa
+      const faltaPlano = usaPlegadoTipo(f.tipo_servicio) && !f.plano_impreso
       return {
+        listo: !faltaTray && !faltaPlano,
+        falta: [faltaTray ? 'trayectoria' : '', faltaPlano ? 'plano' : ''].filter(Boolean).join(' y '),
+        estado: f.estado,
         renglonId: f.id,
         codigo: f.servicios?.codigo || '—',
         cliente: f.servicios?.clientes?.razon_social || f.servicios?.factu_cliente_ocasional_nombre || 'Sin cliente',
@@ -145,8 +163,10 @@ async function cargarServiciosAProgramar(etapa: Etapa, planDate: string): Promis
         programadoHoy: deEstaEtapa.some((t) => t.plan_date === planDate),
       }
     })
-    // Primero lo que quedó sin hacer de días anteriores, después por código
+    // Mismo orden que la OP impresa de Servicios: por material (espesor);
+    // dentro de cada material, primero lo que quedó sin hacer y después por código
     .sort((a, b) =>
+      a.material.localeCompare(b.material, 'es', { numeric: true }) ||
       (a.pendienteDesde ? 0 : 1) - (b.pendienteDesde ? 0 : 1) ||
       a.codigo.localeCompare(b.codigo, 'es', { numeric: true })
     )
@@ -386,15 +406,29 @@ export default function PlanTurnosPage() {
   }, [isLaserService, etapaSector, planDate, serviciosAProgramar])
 
   function agregarServicioDelSistema(sv: ServicioAProgramar) {
-    if (laserServiceEntries.some((e) => e.renglonId === sv.renglonId)) return
-    setLaserServiceEntries((prev) => [...prev, {
+    setLaserServiceEntries((prev) => prev.some((e) => e.renglonId === sv.renglonId) ? prev : [...prev, {
       cliente: `${sv.codigo} · ${sv.cliente}`,
       minutos: sv.minutos != null ? String(sv.minutos) : '',
       cantidad: '1',
       renglonId: sv.renglonId,
       codigo: sv.codigo,
       detalle: sv.material,
+      // Corte: trayectoria (y plano si después se pliega). Plegado/soldadura: plano.
+      pideTrayectoria: esCorte && usaCorteTipo(sv.tipoServicio),
+      pidePlano: usaPlegadoTipo(sv.tipoServicio),
+      tieneTrayectoria: false,
+      tienePlano: false,
     }])
+  }
+
+  function agregarGrupo(material: string) {
+    ;(serviciosAProgramar || [])
+      .filter((sv) => sv.listo && sv.material === material && !sv.programadoHoy)
+      .forEach((sv) => agregarServicioDelSistema(sv))
+  }
+
+  function tildarEntrada(index: number, campo: 'tieneTrayectoria' | 'tienePlano', valor: boolean) {
+    setLaserServiceEntries((prev) => prev.map((e, i) => (i === index ? { ...e, [campo]: valor } : e)))
   }
 
   function cambiarMinutosEntrada(index: number, valor: string) {
@@ -521,6 +555,24 @@ export default function PlanTurnosPage() {
         alert('Hay servicios sin minutos. Completalos antes de asignar.')
         return
       }
+      const sinTildar = laserServiceEntries.filter((e) =>
+        e.renglonId && ((e.pideTrayectoria && !e.tieneTrayectoria) || (e.pidePlano && !e.tienePlano)))
+      if (sinTildar.length > 0) {
+        alert('Confirmá que tenés impreso lo que corresponde (trayectoria y/o plano) en: ' +
+          sinTildar.map((e) => e.codigo).join(', ') + '.\n\nNo se programa nada que llegue a planta sin información.')
+        return
+      }
+      // Mismo espesor al mismo tiempo: avisa si queda algo del mismo material sin programar
+      if (esCorte && serviciosAProgramar) {
+        const materiales = new Set(laserServiceEntries.map((e) => e.detalle).filter(Boolean))
+        const quedan = serviciosAProgramar.filter((sv) =>
+          sv.listo && materiales.has(sv.material) && !sv.programadoHoy &&
+          !laserServiceEntries.some((e) => e.renglonId === sv.renglonId))
+        if (quedan.length > 0 && !confirm(
+          'Del mismo material/espesor quedan sin programar:\n' +
+          quedan.map((sv) => `${sv.codigo} · ${sv.cliente} (${sv.material})`).join('\n') +
+          '\n\nConviene cortarlos juntos. ¿Asignar igual sin ellos?')) return
+      }
       const rows = laserServiceEntries.map((e) => ({
         operator_id: fOperator,
         plan_date: planDate,
@@ -537,6 +589,16 @@ export default function PlanTurnosPage() {
       // Lo asignado pasa solo a "En proceso" en Servicios (lo que sigue en A Programar no entra hoy)
       const idsVinculados = laserServiceEntries.map((e) => e.renglonId).filter(Boolean) as string[]
       if (idsVinculados.length > 0) {
+        // Lo que el encargado confirmó que tiene en la mano queda tildado en Servicios
+        for (const e of laserServiceEntries) {
+          if (!e.renglonId) continue
+          const cambios: Record<string, boolean> = {}
+          if (e.pideTrayectoria && e.tieneTrayectoria) cambios.trayectoria_impresa = true
+          if (e.pidePlano && e.tienePlano) cambios.plano_impreso = true
+          if (Object.keys(cambios).length > 0) {
+            await supabase.schema('servicios').from('renglones').update(cambios).eq('id', e.renglonId)
+          }
+        }
         const { error: eEstado } = await supabase
           .schema('servicios').from('renglones')
           .update({ estado: 'En proceso' })
@@ -1047,43 +1109,91 @@ export default function PlanTurnosPage() {
               ) : serviciosAProgramar.length === 0 ? (
                 <p className="px-3 py-2 text-xs text-slate-400">No hay servicios pendientes de {etapaSector ? NOMBRE_ETAPA[etapaSector] : ''}.</p>
               ) : (
-                <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
-                  {serviciosAProgramar.map((sv) => {
-                    const agregado = laserServiceEntries.some((e) => e.renglonId === sv.renglonId)
-                    return (
-                      <div key={sv.renglonId} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm">
-                        <div className="min-w-0">
-                          {sv.estadoCorte !== 'no_lleva' && !esCorte && (
-                            <span
-                              className={`inline-block w-2.5 h-2.5 rounded-full mr-2 align-middle ${
-                                sv.estadoCorte === 'cortado' ? 'bg-emerald-500' : sv.estadoCorte === 'programado' ? 'bg-amber-400' : 'bg-slate-300'
-                              }`}
-                              title={sv.estadoCorte === 'cortado' ? 'Ya cortado' : sv.estadoCorte === 'programado' ? 'Corte programado, sin completar' : 'Corte sin programar'}
-                            />
-                          )}
-                          <span className="font-mono text-xs text-slate-500 mr-2">{sv.codigo}</span>
-                          <span className="text-slate-700">{sv.cliente}</span>
-                          <span className="text-xs text-slate-500"> — {sv.material} · {sv.tipoServicio}</span>
-                          {sv.pendienteDesde && (
-                            <span className="ml-2 text-xs text-rose-600">no se hizo el {sv.pendienteDesde}</span>
-                          )}
-                          {sv.programadoHoy && (
-                            <span className="ml-2 text-xs text-amber-600">ya programado este día</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {esCorte && (
-                            <span className="text-xs text-slate-600">{sv.minutos != null ? `${sv.minutos} min` : 'sin segundos'}</span>
-                          )}
-                          <button onClick={() => agregarServicioDelSistema(sv)} disabled={agregado}
-                            className={`text-xs px-2 py-1 rounded-md ${agregado ? 'bg-slate-100 text-slate-400' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
-                            {agregado ? 'Agregado' : '+ Agregar'}
-                          </button>
-                        </div>
+                (() => {
+                  const listos = serviciosAProgramar.filter((sv) => sv.listo)
+                  const sinImprimir = serviciosAProgramar.filter((sv) => !sv.listo)
+                  const grupos: { material: string; items: ServicioAProgramar[] }[] = []
+                  listos.forEach((sv) => {
+                    const g = grupos[grupos.length - 1]
+                    if (g && g.material === sv.material) g.items.push(sv)
+                    else grupos.push({ material: sv.material, items: [sv] })
+                  })
+                  return (
+                    <>
+                      {listos.length === 0 && (
+                        <p className="px-3 py-2 text-xs text-slate-400">No hay servicios listos para programar (con trayectoria/plano impresos).</p>
+                      )}
+                      <div className="max-h-80 overflow-y-auto">
+                        {grupos.map((g) => {
+                          const minGrupo = g.items.reduce((acc, sv) => acc + (sv.minutos || 0), 0)
+                          return (
+                            <div key={g.material} className="border-b border-slate-100">
+                              <div className="flex items-center justify-between gap-2 px-3 py-1 bg-slate-50">
+                                <p className="text-xs font-semibold text-slate-600">
+                                  {g.material} · {g.items.length} servicio(s){esCorte && minGrupo > 0 ? ` · ${Math.round(minGrupo * 10) / 10} min` : ''}
+                                </p>
+                                {g.items.length > 1 && (
+                                  <button onClick={() => agregarGrupo(g.material)} className="text-xs text-blue-600 hover:underline">
+                                    + Agregar todo este espesor
+                                  </button>
+                                )}
+                              </div>
+                              {g.items.map((sv) => {
+                                const agregado = laserServiceEntries.some((e) => e.renglonId === sv.renglonId)
+                                return (
+                                  <div key={sv.renglonId} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm">
+                                    <div className="min-w-0">
+                                      {sv.estadoCorte !== 'no_lleva' && !esCorte && (
+                                        <span
+                                          className={`inline-block w-2.5 h-2.5 rounded-full mr-2 align-middle ${
+                                            sv.estadoCorte === 'cortado' ? 'bg-emerald-500' : sv.estadoCorte === 'programado' ? 'bg-amber-400' : 'bg-slate-300'
+                                          }`}
+                                          title={sv.estadoCorte === 'cortado' ? 'Ya cortado' : sv.estadoCorte === 'programado' ? 'Corte programado, sin completar' : 'Corte sin programar'}
+                                        />
+                                      )}
+                                      <span className="font-mono text-xs text-slate-500 mr-2">{sv.codigo}</span>
+                                      <span className="text-slate-700">{sv.cliente}</span>
+                                      <span className="text-xs text-slate-500"> — {sv.tipoServicio}</span>
+                                      {sv.pendienteDesde && (
+                                        <span className="ml-2 text-xs text-rose-600">no se hizo el {sv.pendienteDesde}</span>
+                                      )}
+                                      {sv.programadoHoy && (
+                                        <span className="ml-2 text-xs text-amber-600">ya programado este día</span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      {esCorte && (
+                                        <span className="text-xs text-slate-600">{sv.minutos != null ? `${sv.minutos} min` : 'sin segundos'}</span>
+                                      )}
+                                      <button onClick={() => agregarServicioDelSistema(sv)} disabled={agregado}
+                                        className={`text-xs px-2 py-1 rounded-md ${agregado ? 'bg-slate-100 text-slate-400' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
+                                        {agregado ? 'Agregado' : '+ Agregar'}
+                                      </button>
+                                    </div>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          )
+                        })}
                       </div>
-                    )
-                  })}
-                </div>
+                      {sinImprimir.length > 0 && (
+                        <details className="px-3 py-1.5 text-xs text-slate-500 border-t border-blue-100">
+                          <summary className="cursor-pointer">
+                            {sinImprimir.length} servicio(s) aprobados esperando que diseño imprima trayectoria/plano (no se pueden programar todavía)
+                          </summary>
+                          <ul className="mt-1 space-y-0.5">
+                            {sinImprimir.map((sv) => (
+                              <li key={sv.renglonId}>
+                                <span className="font-mono">{sv.codigo}</span> · {sv.cliente} — {sv.material} · falta {sv.falta}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                    </>
+                  )
+                })()
               )}
               <p className="px-3 py-1.5 text-xs text-slate-400 border-t border-blue-100">
                 {!esCorte && (
@@ -1106,6 +1216,18 @@ export default function PlanTurnosPage() {
                     {e.cliente}{e.detalle ? <span className="text-xs text-slate-500"> — {e.detalle}</span> : null} — <strong>{e.cantidad}</strong> u. —{' '}
                     <input type="number" value={e.minutos} onChange={(ev) => cambiarMinutosEntrada(i, ev.target.value)}
                       className="border border-blue-300 rounded px-1 py-0.5 text-sm w-20" title="Minutos" /> min
+                    {e.pideTrayectoria && (
+                      <label className={`ml-3 text-xs whitespace-nowrap ${e.tieneTrayectoria ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        <input type="checkbox" checked={!!e.tieneTrayectoria} onChange={(ev) => tildarEntrada(i, 'tieneTrayectoria', ev.target.checked)} className="mr-1 align-middle" />
+                        Trayectoria impresa
+                      </label>
+                    )}
+                    {e.pidePlano && (
+                      <label className={`ml-3 text-xs whitespace-nowrap ${e.tienePlano ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        <input type="checkbox" checked={!!e.tienePlano} onChange={(ev) => tildarEntrada(i, 'tienePlano', ev.target.checked)} className="mr-1 align-middle" />
+                        Plano impreso
+                      </label>
+                    )}
                   </span>
                   <button onClick={() => removeLaserServiceEntry(i)} className="text-xs text-rose-500 hover:underline shrink-0">Quitar</button>
                 </div>
