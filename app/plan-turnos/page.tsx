@@ -83,6 +83,27 @@ type LaserServiceEntry = {
   pidePlano?: boolean
   tieneTrayectoria?: boolean
   tienePlano?: boolean
+  // Corte láser: el encargado elige si suma puesta a punto (carga/descarga de chapa, parámetros).
+  // Sin elegir por defecto: 'no' = solo tiempo de corte, 'si' = corte + puestaMin.
+  puesta?: 'no' | 'si'
+  puestaMin?: string
+}
+
+// Formato de minutos con coma: 5,5 min
+function fmtMin(m: number) {
+  return (Math.round(m * 10) / 10).toLocaleString('es-AR', { maximumFractionDigits: 1 })
+}
+function minutosCorte(e: LaserServiceEntry) {
+  const m = parseFloat(e.minutos || '0')
+  return m > 0 ? m : 0
+}
+function minutosPuesta(e: LaserServiceEntry) {
+  if (e.puesta !== 'si') return 0
+  const m = parseFloat(e.puestaMin || '0')
+  return m > 0 ? m : 0
+}
+function minutosTotales(e: LaserServiceEntry) {
+  return minutosCorte(e) + minutosPuesta(e)
 }
 
 function usaCorteTipo(t: string) { return TIPOS_POR_ETAPA.corte.includes(t) }
@@ -431,8 +452,66 @@ export default function PlanTurnosPage() {
       .forEach((sv) => agregarServicioDelSistema(sv))
   }
 
-  function tildarEntrada(index: number, campo: 'tieneTrayectoria' | 'tienePlano', valor: boolean) {
-    setLaserServiceEntries((prev) => prev.map((e, i) => (i === index ? { ...e, [campo]: valor } : e)))
+  // Una sola casilla por servicio: confirma todo lo que ese servicio necesita impreso
+  function tildarImpresos(index: number, valor: boolean) {
+    setLaserServiceEntries((prev) => prev.map((e, i) => (i === index
+      ? { ...e, tieneTrayectoria: e.pideTrayectoria ? valor : e.tieneTrayectoria, tienePlano: e.pidePlano ? valor : e.tienePlano }
+      : e)))
+  }
+
+  function cambiarPuesta(index: number, cambios: Partial<LaserServiceEntry>) {
+    setLaserServiceEntries((prev) => prev.map((e, i) => (i === index ? { ...e, ...cambios } : e)))
+  }
+
+  // Completar jornada en cascada: llena las horas libres del operario respetando el orden
+  // (primero lo que no se hizo, después espesores completos) y suma puesta a punto
+  // solo cuando cambia el espesor.
+  const [puestaCascada, setPuestaCascada] = useState('')
+  function completarJornada() {
+    if (!fOperator || availableForSelected == null) {
+      alert('Elegí el operario y cargá sus horas disponibles antes de completar la jornada.')
+      return
+    }
+    if (puestaCascada === '' || !(parseFloat(puestaCascada) >= 0)) {
+      alert('Completá los minutos de puesta a punto por cambio de espesor (poné 0 si no querés sumar).')
+      return
+    }
+    const pap = parseFloat(puestaCascada)
+    let libres = (availableForSelected - hoursSoFar) * 60 - laserServiceEntries.reduce((a, e) => a + minutosTotales(e), 0)
+    const ya = new Set(laserServiceEntries.map((e) => e.renglonId))
+    const candidatos = (serviciosAProgramar || []).filter((sv) => sv.listo && !sv.programadoHoy && !ya.has(sv.renglonId) && sv.minutos != null)
+    // Orden: lo que no se hizo antes; después seguir con el espesor del último agregado; después el resto en el orden de la lista
+    const ultimoMaterial = laserServiceEntries.length > 0 ? laserServiceEntries[laserServiceEntries.length - 1].detalle : undefined
+    const ordenMateriales = Array.from(new Set([...(ultimoMaterial ? [ultimoMaterial] : []), ...candidatos.map((sv) => sv.material)]))
+    const ordenados = [
+      ...candidatos.filter((sv) => sv.pendienteDesde),
+      ...ordenMateriales.flatMap((m) => candidatos.filter((sv) => !sv.pendienteDesde && sv.material === m)),
+    ]
+    const nuevas: LaserServiceEntry[] = []
+    let materialAnterior = ultimoMaterial
+    for (const sv of ordenados) {
+      const cambia = sv.material !== materialAnterior
+      const total = (sv.minutos || 0) + (cambia ? pap : 0)
+      if (total > libres) break
+      libres -= total
+      nuevas.push({
+        cliente: `${sv.codigo} · ${sv.cliente}`,
+        minutos: String(sv.minutos),
+        cantidad: '1',
+        renglonId: sv.renglonId,
+        codigo: sv.codigo,
+        detalle: sv.material,
+        pideTrayectoria: usaCorteTipo(sv.tipoServicio),
+        pidePlano: usaPlegadoTipo(sv.tipoServicio),
+        tieneTrayectoria: false,
+        tienePlano: false,
+        puesta: cambia && pap > 0 ? 'si' : 'no',
+        puestaMin: cambia && pap > 0 ? String(pap) : '',
+      })
+      materialAnterior = sv.material
+    }
+    if (nuevas.length === 0) { alert('No entra ningún servicio más en las horas libres de este operario.'); return }
+    setLaserServiceEntries((prev) => [...prev, ...nuevas])
   }
 
   function cambiarMinutosEntrada(index: number, valor: string) {
@@ -559,6 +638,19 @@ export default function PlanTurnosPage() {
         alert('Hay servicios sin minutos. Completalos antes de asignar.')
         return
       }
+      if (esCorte) {
+        const sinElegir = laserServiceEntries.filter((e) => !e.puesta)
+        if (sinElegir.length > 0) {
+          alert('Elegí en cada servicio si va solo con tiempo de corte o con puesta a punto: ' +
+            sinElegir.map((e) => e.codigo || e.cliente).join(', ') + '.')
+          return
+        }
+        const sinMinutos = laserServiceEntries.filter((e) => e.puesta === 'si' && !(parseFloat(e.puestaMin || '0') > 0))
+        if (sinMinutos.length > 0) {
+          alert('Completá los minutos de puesta a punto en: ' + sinMinutos.map((e) => e.codigo || e.cliente).join(', ') + '.')
+          return
+        }
+      }
       const sinTildar = laserServiceEntries.filter((e) =>
         e.renglonId && ((e.pideTrayectoria && !e.tieneTrayectoria) || (e.pidePlano && !e.tienePlano)))
       if (sinTildar.length > 0) {
@@ -582,10 +674,11 @@ export default function PlanTurnosPage() {
         plan_date: planDate,
         sector_id: fSector,
         category: 'servicio',
-        hours_assigned: e.minutos ? Math.round((parseFloat(e.minutos) / 60) * 1000) / 1000 : 0,
+        // Tiempo programado = corte + puesta a punto (si el encargado la eligió)
+        hours_assigned: Math.round((minutosTotales(e) / 60) * 1000) / 1000,
         quantity_services: Math.max(1, parseInt(e.cantidad || '1', 10)),
         cliente: e.cliente,
-        notes: e.detalle || null,
+        notes: [e.detalle, minutosPuesta(e) > 0 ? `Puesta a punto ${fmtMin(minutosPuesta(e))} min` : ''].filter(Boolean).join(' · ') || null,
         ...(e.renglonId ? { servicio_renglon_id: e.renglonId, servicio_codigo: e.codigo || null, etapa: etapaSector } : {}),
       }))
       const { error } = await supabase.from('service_tasks').insert(rows)
@@ -1127,17 +1220,20 @@ export default function PlanTurnosPage() {
                       {listos.length === 0 && (
                         <p className="px-3 py-2 text-xs text-slate-400">No hay servicios listos para programar (con trayectoria/plano impresos).</p>
                       )}
-                      <div className="max-h-80 overflow-y-auto">
+                      <div className="max-h-96 overflow-y-auto">
                         {grupos.map((g) => {
                           const minGrupo = g.items.reduce((acc, sv) => acc + (sv.minutos || 0), 0)
                           return (
                             <div key={g.material} className="border-b border-slate-100">
-                              <div className="flex items-center justify-between gap-2 px-3 py-1 bg-slate-50">
-                                <p className="text-xs font-semibold text-slate-600">
-                                  {g.material} · {g.items.length} servicio(s){esCorte && minGrupo > 0 ? ` · ${Math.round(minGrupo * 10) / 10} min` : ''}
+                              <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-3 py-1.5 bg-slate-100 border-y border-slate-200">
+                                <p className="text-sm font-semibold text-slate-800">
+                                  {g.material}
+                                  <span className="ml-2 text-xs font-normal text-slate-500">
+                                    {g.items.length} {g.items.length === 1 ? 'servicio' : 'servicios'}{esCorte && minGrupo > 0 ? ` · ${fmtMin(minGrupo)} min de corte` : ''}
+                                  </span>
                                 </p>
                                 {g.items.length > 1 && (
-                                  <button onClick={() => agregarGrupo(g.material)} className="text-xs text-blue-600 hover:underline">
+                                  <button onClick={() => agregarGrupo(g.material)} className="text-xs font-medium text-blue-600 hover:underline">
                                     + Agregar todo este espesor
                                   </button>
                                 )}
@@ -1145,8 +1241,8 @@ export default function PlanTurnosPage() {
                               {g.items.map((sv) => {
                                 const agregado = laserServiceEntries.some((e) => e.renglonId === sv.renglonId)
                                 return (
-                                  <div key={sv.renglonId} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm">
-                                    <div className="min-w-0">
+                                  <div key={sv.renglonId} className={`flex items-center justify-between gap-3 px-3 py-2 text-sm border-t border-slate-100 first:border-t-0 ${agregado ? 'bg-blue-50/60' : 'hover:bg-slate-50'}`}>
+                                    <div className="min-w-0 flex items-center flex-wrap gap-x-2 gap-y-0.5">
                                       {sv.estadoCorte !== 'no_lleva' && !esCorte && (
                                         <span
                                           className={`inline-block w-2.5 h-2.5 rounded-full mr-2 align-middle ${
@@ -1155,23 +1251,23 @@ export default function PlanTurnosPage() {
                                           title={sv.estadoCorte === 'cortado' ? 'Ya cortado' : sv.estadoCorte === 'programado' ? 'Corte programado, sin completar' : 'Corte sin programar'}
                                         />
                                       )}
-                                      <span className="font-mono text-xs text-slate-500 mr-2">{sv.codigo}</span>
-                                      <span className="text-slate-700">{sv.cliente}</span>
-                                      <span className="text-xs text-slate-500"> — {sv.tipoServicio}</span>
+                                      <span className="font-mono text-xs text-slate-500 w-14 shrink-0">{sv.codigo}</span>
+                                      <span className="font-medium text-slate-800">{sv.cliente}</span>
+                                      <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5 py-px whitespace-nowrap">{sv.tipoServicio}</span>
                                       {sv.pendienteDesde && (
-                                        <span className="ml-2 text-xs text-rose-600">no se hizo el {sv.pendienteDesde}</span>
+                                        <span className="text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-px whitespace-nowrap">no se hizo el {sv.pendienteDesde}</span>
                                       )}
                                       {sv.programadoHoy && (
-                                        <span className="ml-2 text-xs text-amber-600">ya programado este día</span>
+                                        <span className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-px whitespace-nowrap">ya programado este día</span>
                                       )}
                                     </div>
-                                    <div className="flex items-center gap-2 shrink-0">
+                                    <div className="flex items-center gap-3 shrink-0">
                                       {esCorte && (
-                                        <span className="text-xs text-slate-600">{sv.minutos != null ? `${sv.minutos} min` : 'sin segundos'}</span>
+                                        <span className="text-sm text-slate-700 tabular-nums w-20 text-right">{sv.minutos != null ? `${fmtMin(sv.minutos)} min` : <span className="text-xs text-slate-400">sin segundos</span>}</span>
                                       )}
                                       <button onClick={() => agregarServicioDelSistema(sv)} disabled={agregado}
-                                        className={`text-xs px-2 py-1 rounded-md ${agregado ? 'bg-slate-100 text-slate-400' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
-                                        {agregado ? 'Agregado' : '+ Agregar'}
+                                        className={`text-xs font-medium w-20 py-1 rounded-md ${agregado ? 'bg-white border border-blue-200 text-blue-500' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
+                                        {agregado ? '✓ Agregado' : '+ Agregar'}
                                       </button>
                                     </div>
                                   </div>
@@ -1212,32 +1308,119 @@ export default function PlanTurnosPage() {
             </div>
           )}
 
-          {isLaserService && laserServiceEntries.length > 0 && (
-            <div className="mb-3 space-y-1.5">
-              {laserServiceEntries.map((e, i) => (
-                <div key={i} className="flex items-center justify-between gap-2 bg-blue-50 border border-blue-100 rounded-md px-3 py-1.5 text-sm">
-                  <span className="text-slate-700 min-w-0">
-                    {e.cliente}{e.detalle ? <span className="text-xs text-slate-500"> — {e.detalle}</span> : null} — <strong>{e.cantidad}</strong> u. —{' '}
-                    <input type="number" value={e.minutos} onChange={(ev) => cambiarMinutosEntrada(i, ev.target.value)}
-                      className="border border-blue-300 rounded px-1 py-0.5 text-sm w-20" title="Minutos" /> min
-                    {e.pideTrayectoria && (
-                      <label className={`ml-3 text-xs whitespace-nowrap ${e.tieneTrayectoria ? 'text-emerald-700' : 'text-rose-600'}`}>
-                        <input type="checkbox" checked={!!e.tieneTrayectoria} onChange={(ev) => tildarEntrada(i, 'tieneTrayectoria', ev.target.checked)} className="mr-1 align-middle" />
-                        Trayectoria impresa
-                      </label>
-                    )}
-                    {e.pidePlano && (
-                      <label className={`ml-3 text-xs whitespace-nowrap ${e.tienePlano ? 'text-emerald-700' : 'text-rose-600'}`}>
-                        <input type="checkbox" checked={!!e.tienePlano} onChange={(ev) => tildarEntrada(i, 'tienePlano', ev.target.checked)} className="mr-1 align-middle" />
-                        Plano impreso
-                      </label>
-                    )}
-                  </span>
-                  <button onClick={() => removeLaserServiceEntry(i)} className="text-xs text-rose-500 hover:underline shrink-0">Quitar</button>
-                </div>
-              ))}
+          {isLaserService && esCorte && serviciosAProgramar && serviciosAProgramar.some((sv) => sv.listo) && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+              <span className="text-slate-700 font-medium">Completar jornada</span>
+              <span className="text-xs text-slate-500">con puesta a punto de</span>
+              <input type="number" min={0} value={puestaCascada} onChange={(ev) => setPuestaCascada(ev.target.value)}
+                placeholder="min" className="w-16 border border-slate-300 rounded px-1.5 py-0.5 text-sm" />
+              <span className="text-xs text-slate-500">min por cada cambio de espesor</span>
+              <button onClick={completarJornada} className="ml-auto text-xs font-medium px-3 py-1.5 rounded-md border border-blue-600 text-blue-700 hover:bg-blue-50">
+                Completar hasta las horas libres
+              </button>
             </div>
           )}
+
+          {isLaserService && laserServiceEntries.length > 0 && (() => {
+            const totCorte = laserServiceEntries.reduce((a, e) => a + minutosCorte(e), 0)
+            const totPuesta = laserServiceEntries.reduce((a, e) => a + minutosPuesta(e), 0)
+            const totHs = (totCorte + totPuesta) / 60
+            const faltanElegir = esCorte ? laserServiceEntries.filter((e) => !e.puesta).length : 0
+            const faltanTildar = laserServiceEntries.filter((e) => e.renglonId && ((e.pideTrayectoria && !e.tieneTrayectoria) || (e.pidePlano && !e.tienePlano))).length
+            return (
+              <div className="mb-3 border border-blue-200 rounded-md overflow-hidden">
+                <div className="hidden md:grid grid-cols-[minmax(0,1fr)_70px_290px_70px_190px_52px] gap-3 px-3 py-1.5 bg-blue-50 text-[11px] font-semibold text-slate-500">
+                  <span>A asignar</span>
+                  <span className="text-right">{esCorte ? 'Corte' : ''}</span>
+                  <span>{esCorte ? 'Puesta a punto' : ''}</span>
+                  <span className="text-right">{esCorte ? 'Total' : ''}</span>
+                  <span>Impreso en la mano</span>
+                  <span />
+                </div>
+                {laserServiceEntries.map((e, i) => {
+                  const anterior = i > 0 ? laserServiceEntries[i - 1] : null
+                  const mismoEspesor = !!anterior && !!e.detalle && anterior.detalle === e.detalle
+                  const necesita = e.renglonId ? [e.pideTrayectoria ? 'trayectoria' : '', e.pidePlano ? 'plano' : ''].filter(Boolean).join(' y ') : ''
+                  const impresoOk = !necesita || ((!e.pideTrayectoria || e.tieneTrayectoria) && (!e.pidePlano || e.tienePlano))
+                  return (
+                    <div key={i} className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_70px_290px_70px_190px_52px] gap-x-3 gap-y-1 items-center px-3 py-2 border-t border-blue-100 text-sm bg-white">
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-800 truncate">{e.cliente}</div>
+                        {e.detalle && <div className="text-xs text-slate-500 truncate">{e.detalle}</div>}
+                      </div>
+                      <div className="md:text-right">
+                        {esCorte ? (
+                          <span className="inline-flex items-center gap-1">
+                            <input type="number" value={e.minutos} onChange={(ev) => cambiarMinutosEntrada(i, ev.target.value)}
+                              className="border border-slate-300 rounded px-1 py-0.5 text-sm w-14 text-right tabular-nums" title="Minutos de corte" />
+                          </span>
+                        ) : null}
+                      </div>
+                      <div>
+                        {esCorte && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <div className={`inline-flex rounded-md border text-xs overflow-hidden ${e.puesta ? 'border-slate-300' : 'border-rose-300'}`}>
+                              <button type="button" onClick={() => cambiarPuesta(i, { puesta: 'no' })}
+                                className={`px-2 py-1 ${e.puesta === 'no' ? 'bg-slate-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
+                                Solo corte
+                              </button>
+                              <button type="button" onClick={() => cambiarPuesta(i, { puesta: 'si' })}
+                                className={`px-2 py-1 border-l border-slate-300 ${e.puesta === 'si' ? 'bg-slate-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
+                                + Puesta a punto
+                              </button>
+                            </div>
+                            {e.puesta === 'si' && (
+                              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                                <input type="number" min={0} value={e.puestaMin || ''} onChange={(ev) => cambiarPuesta(i, { puestaMin: ev.target.value })}
+                                  placeholder="min" className="border border-slate-300 rounded px-1 py-0.5 text-sm w-12 text-right" /> min
+                              </span>
+                            )}
+                            {!e.puesta && mismoEspesor && <span className="text-[11px] text-slate-400">mismo espesor que el anterior</span>}
+                            {!e.puesta && !mismoEspesor && <span className="text-[11px] text-rose-500">elegí</span>}
+                          </div>
+                        )}
+                      </div>
+                      <div className="md:text-right font-semibold text-slate-800 tabular-nums">
+                        {esCorte ? `${fmtMin(minutosTotales(e))} min` : ''}
+                      </div>
+                      <div>
+                        {necesita ? (
+                          <label className={`inline-flex items-center gap-1.5 text-xs cursor-pointer ${impresoOk ? 'text-emerald-700' : 'text-rose-600'}`}>
+                            <input type="checkbox" checked={impresoOk} onChange={(ev) => tildarImpresos(i, ev.target.checked)} className="w-4 h-4" />
+                            Tengo {necesita}
+                          </label>
+                        ) : <span className="text-xs text-slate-400">—</span>}
+                      </div>
+                      <div className="md:text-right">
+                        <button onClick={() => removeLaserServiceEntry(i)} className="text-xs text-rose-500 hover:underline">Quitar</button>
+                      </div>
+                    </div>
+                  )
+                })}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-blue-200 bg-blue-50 text-sm">
+                  <span className="text-slate-700">
+                    {laserServiceEntries.length} {laserServiceEntries.length === 1 ? 'servicio' : 'servicios'}
+                    {esCorte && <> · <strong>{formatHoursMinutes(totHs)}</strong> (corte {fmtMin(totCorte)} min + puesta a punto {fmtMin(totPuesta)} min)</>}
+                  </span>
+                  <span className="text-xs">
+                    {availableForSelected != null && esCorte && (
+                      <span className={hoursSoFar + totHs > availableForSelected ? 'text-rose-600 font-medium' : 'text-slate-600'}>
+                        Con esto: {formatHoursMinutes(hoursSoFar + totHs)} de {availableForSelected} hs
+                        {hoursSoFar + totHs > availableForSelected ? ' — supera la disponibilidad' : ''}
+                      </span>
+                    )}
+                    {(faltanElegir > 0 || faltanTildar > 0) && (
+                      <span className="ml-3 text-rose-600">
+                        {faltanElegir > 0 ? `Falta elegir puesta a punto en ${faltanElegir}` : ''}
+                        {faltanElegir > 0 && faltanTildar > 0 ? ' · ' : ''}
+                        {faltanTildar > 0 ? `Falta tildar impreso en ${faltanTildar}` : ''}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              </div>
+            )
+          })()}
 
           {!isSpecial && !isLaserNidoFlow && taskHours != null && (
             <p className="text-xs text-slate-500 mb-2">
