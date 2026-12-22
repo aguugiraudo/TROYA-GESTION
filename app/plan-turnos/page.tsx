@@ -35,6 +35,66 @@ function isLaserSectorName(name: string) {
   return n.includes('láser') || n.includes('laser')
 }
 
+// --- Integración con el sistema Servicios (schema "servicios", misma base) ---
+type LaserServiceEntry = {
+  cliente: string
+  minutos: string
+  cantidad: string
+  renglonId?: string
+  codigo?: string
+  detalle?: string
+}
+
+type ServicioAProgramar = {
+  renglonId: string
+  codigo: string
+  cliente: string
+  material: string
+  tipoServicio: string
+  minutos: number | null
+  yaProgramado: string | null // fecha (dd/mm) si ya se asignó en algún plan
+}
+
+const TIPOS_CON_CORTE = ['Corte Laser', 'Corte + Plegado', 'Corte + Plegado + Soldadura']
+
+async function cargarServiciosAProgramar(): Promise<ServicioAProgramar[]> {
+  // Renglones en "Aprobado" (en Servicios se muestra "A Programar") que llevan corte láser
+  const { data, error } = await supabase
+    .schema('servicios')
+    .from('renglones')
+    .select('id, tipo_servicio, segundos_programa, cant_piezas, servicios(codigo, tipo, factu_cliente_ocasional_nombre, clientes(razon_social)), materiales(nombre)')
+    .eq('estado', 'Aprobado')
+    .in('tipo_servicio', TIPOS_CON_CORTE)
+  if (error) throw new Error(error.message)
+  const filas = (data || []) as any[]
+  // Cuáles ya se programaron en Troya (si la columna todavía no existe, se ignora)
+  const programados: Record<string, string> = {}
+  if (filas.length > 0) {
+    const { data: tareas } = await supabase
+      .from('service_tasks')
+      .select('servicio_renglon_id, plan_date')
+      .in('servicio_renglon_id', filas.map((f) => f.id))
+    ;(tareas || []).forEach((t: any) => {
+      if (t.servicio_renglon_id) programados[t.servicio_renglon_id] = formatDateShort(t.plan_date)
+    })
+  }
+  return filas
+    .map((f) => {
+      const nidos = Number(f.cant_piezas) > 0 ? Number(f.cant_piezas) : 1
+      const seg = f.segundos_programa == null ? null : Number(f.segundos_programa)
+      return {
+        renglonId: f.id,
+        codigo: f.servicios?.codigo || '—',
+        cliente: f.servicios?.clientes?.razon_social || f.servicios?.factu_cliente_ocasional_nombre || 'Sin cliente',
+        material: f.materiales?.nombre || '—',
+        tipoServicio: f.tipo_servicio,
+        minutos: seg == null ? null : Math.round(((seg * nidos) / 60) * 10) / 10,
+        yaProgramado: programados[f.id] || null,
+      }
+    })
+    .sort((a, b) => a.codigo.localeCompare(b.codigo, 'es', { numeric: true }))
+}
+
 const SERVICE_VALUE = '__SERVICIO__'
 const FIVE_S_VALUE = '__5S__'
 
@@ -71,7 +131,10 @@ export default function PlanTurnosPage() {
   const [laserServiceCliente, setLaserServiceCliente] = useState('')
   const [laserServiceMinutos, setLaserServiceMinutos] = useState('')
   const [laserServiceCantidad, setLaserServiceCantidad] = useState('1')
-  const [laserServiceEntries, setLaserServiceEntries] = useState<{ cliente: string; minutos: string; cantidad: string }[]>([])
+  const [laserServiceEntries, setLaserServiceEntries] = useState<LaserServiceEntry[]>([])
+  // Servicios aprobados (A Programar) que vienen del sistema Servicios
+  const [serviciosAProgramar, setServiciosAProgramar] = useState<ServicioAProgramar[] | null>(null)
+  const [errorServicios, setErrorServicios] = useState<string | null>(null)
   const [editingServiceTarget, setEditingServiceTarget] = useState<string | null>(null)
 
   // --- Desglose Láser: nidos disponibles para la OP/sector elegidos ---
@@ -226,6 +289,29 @@ export default function PlanTurnosPage() {
   const currentSectorObj = sectors.find((s) => s.id === fSector)
   const isLaserService = isService && !!currentSectorObj && isLaserSectorName(currentSectorObj.name)
 
+  useEffect(() => {
+    if (!isLaserService || serviciosAProgramar !== null) return
+    cargarServiciosAProgramar()
+      .then((l) => { setServiciosAProgramar(l); setErrorServicios(null) })
+      .catch((e) => { setServiciosAProgramar([]); setErrorServicios(e.message || 'No se pudieron leer los servicios') })
+  }, [isLaserService, serviciosAProgramar])
+
+  function agregarServicioDelSistema(sv: ServicioAProgramar) {
+    if (laserServiceEntries.some((e) => e.renglonId === sv.renglonId)) return
+    setLaserServiceEntries((prev) => [...prev, {
+      cliente: `${sv.codigo} · ${sv.cliente}`,
+      minutos: sv.minutos != null ? String(sv.minutos) : '',
+      cantidad: '1',
+      renglonId: sv.renglonId,
+      codigo: sv.codigo,
+      detalle: sv.material,
+    }])
+  }
+
+  function cambiarMinutosEntrada(index: number, valor: string) {
+    setLaserServiceEntries((prev) => prev.map((e, i) => (i === index ? { ...e, minutos: valor } : e)))
+  }
+
   const ordersForSector = fSector
     ? orders.filter((o) => progressRows.some((r) => r.order_id === o.id && r.sector_id === fSector && r.quantity_completed < r.quantity_required))
     : []
@@ -337,6 +423,10 @@ export default function PlanTurnosPage() {
         alert('Agregá al menos un servicio (cliente + minutos) antes de asignar.')
         return
       }
+      if (laserServiceEntries.some((e) => !e.minutos || !(parseFloat(e.minutos) > 0))) {
+        alert('Hay servicios sin minutos. Completalos antes de asignar.')
+        return
+      }
       const rows = laserServiceEntries.map((e) => ({
         operator_id: fOperator,
         plan_date: planDate,
@@ -345,10 +435,12 @@ export default function PlanTurnosPage() {
         hours_assigned: Math.round((parseFloat(e.minutos) / 60) * 1000) / 1000,
         quantity_services: Math.max(1, parseInt(e.cantidad || '1', 10)),
         cliente: e.cliente,
-        notes: null,
+        notes: e.detalle || null,
+        ...(e.renglonId ? { servicio_renglon_id: e.renglonId, servicio_codigo: e.codigo || null } : {}),
       }))
       const { error } = await supabase.from('service_tasks').insert(rows)
       if (error) { alert('Error al asignar los servicios: ' + error.message); return }
+      if (laserServiceEntries.some((e) => e.renglonId)) setServiciosAProgramar(null)
     } else if (isService || isFiveS) {
       if (!fServiceHours) {
         alert(isFiveS ? 'Completá las horas dedicadas a 5S.' : 'Completá las horas dedicadas al servicio.')
@@ -838,12 +930,60 @@ export default function PlanTurnosPage() {
             </div>
           )}
 
+          {isLaserService && (
+            <div className="mb-3 border border-blue-200 rounded-md bg-white">
+              <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-blue-100">
+                <p className="text-sm font-medium text-slate-700">Servicios A Programar (del sistema Servicios)</p>
+                <button onClick={() => { setErrorServicios(null); setServiciosAProgramar(null) }} className="text-xs text-blue-600 hover:underline">Actualizar</button>
+              </div>
+              {errorServicios ? (
+                <p className="px-3 py-2 text-xs text-rose-600">No se pudieron leer los servicios: {errorServicios}</p>
+              ) : serviciosAProgramar === null ? (
+                <p className="px-3 py-2 text-xs text-slate-400">Cargando servicios…</p>
+              ) : serviciosAProgramar.length === 0 ? (
+                <p className="px-3 py-2 text-xs text-slate-400">No hay servicios A Programar con corte láser.</p>
+              ) : (
+                <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+                  {serviciosAProgramar.map((sv) => {
+                    const agregado = laserServiceEntries.some((e) => e.renglonId === sv.renglonId)
+                    return (
+                      <div key={sv.renglonId} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm">
+                        <div className="min-w-0">
+                          <span className="font-mono text-xs text-slate-500 mr-2">{sv.codigo}</span>
+                          <span className="text-slate-700">{sv.cliente}</span>
+                          <span className="text-xs text-slate-500"> — {sv.material} · {sv.tipoServicio}</span>
+                          {sv.yaProgramado && (
+                            <span className="ml-2 text-xs text-amber-600">ya programado el {sv.yaProgramado}</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs text-slate-600">{sv.minutos != null ? `${sv.minutos} min` : 'sin segundos'}</span>
+                          <button onClick={() => agregarServicioDelSistema(sv)} disabled={agregado}
+                            className={`text-xs px-2 py-1 rounded-md ${agregado ? 'bg-slate-100 text-slate-400' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
+                            {agregado ? 'Agregado' : '+ Agregar'}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+              <p className="px-3 py-1.5 text-xs text-slate-400 border-t border-blue-100">
+                Si un servicio no está en la lista, cargalo a mano con los campos de arriba.
+              </p>
+            </div>
+          )}
+
           {isLaserService && laserServiceEntries.length > 0 && (
             <div className="mb-3 space-y-1.5">
               {laserServiceEntries.map((e, i) => (
                 <div key={i} className="flex items-center justify-between gap-2 bg-blue-50 border border-blue-100 rounded-md px-3 py-1.5 text-sm">
-                  <span className="text-slate-700">{e.cliente} — <strong>{e.cantidad}</strong> u. — <strong>{e.minutos} min</strong></span>
-                  <button onClick={() => removeLaserServiceEntry(i)} className="text-xs text-rose-500 hover:underline">Quitar</button>
+                  <span className="text-slate-700 min-w-0">
+                    {e.cliente}{e.detalle ? <span className="text-xs text-slate-500"> — {e.detalle}</span> : null} — <strong>{e.cantidad}</strong> u. —{' '}
+                    <input type="number" value={e.minutos} onChange={(ev) => cambiarMinutosEntrada(i, ev.target.value)}
+                      className="border border-blue-300 rounded px-1 py-0.5 text-sm w-20" title="Minutos" /> min
+                  </span>
+                  <button onClick={() => removeLaserServiceEntry(i)} className="text-xs text-rose-500 hover:underline shrink-0">Quitar</button>
                 </div>
               ))}
             </div>
