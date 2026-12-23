@@ -68,9 +68,10 @@ function columnasPorDefecto(sector: string, tipo: string): Record<string, boolea
 const DISTRIBUCION: Record<number, [number, number]> = { 1: [1, 1], 2: [2, 1], 3: [3, 1], 4: [2, 2], 6: [3, 2] }
 const ENCABEZADO_CHECK = 13   // mm: logo, OP, fecha y producto
 const MARGEN_HOJA = 14      // mm: margen de impresión en los 4 lados (OP y check)
-const CORRIMIENTO_IZQ = 8   // mm extra a la izquierda: en la impresión real se comía ~4 mm de ese lado
+const CORRIMIENTO_IZQ = 0   // mm extra a la izquierda: en la impresión real se comía ~4 mm de ese lado
 const ANCHO_UTIL = 297 - 2 * MARGEN_HOJA - CORRIMIENTO_IZQ   // A4 apaisada
 const ALTO_UTIL = 210 - 2 * MARGEN_HOJA
+const ANCHOS_REG: Record<number, [number, number, number]> = { 1: [16, 13, 26], 2: [14, 11, 20], 3: [12, 10, 16], 4: [11, 9, 13] }   // mm: fecha / cant. / operario
 const TITULOS_CHECK = 7      // mm: títulos de las columnas (pueden ir en 2 renglones)
 type CheckItem = { descripcion: string; cantidad: string }
 
@@ -381,9 +382,9 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
                       <tr>
                         {Array.from({ length: nReg }).map((_, b) => (
                           <Fragment key={b}>
-                            <th className="border border-slate-400 py-0.5 text-[10px] uppercase tracking-wider font-medium text-slate-500" style={{ width: '16mm' }}>Fecha</th>
-                            <th className="border border-slate-400 py-0.5 text-[10px] uppercase tracking-wider font-medium text-slate-500" style={{ width: '13mm' }}>Cant.</th>
-                            <th className="border border-slate-400 py-0.5 text-[10px] uppercase tracking-wider font-medium text-slate-500" style={{ width: '26mm' }}>Operario</th>
+                            <th className="border border-slate-400 py-0.5 text-[10px] uppercase tracking-wider font-medium text-slate-500" style={{ width: `${(ANCHOS_REG[nReg] || ANCHOS_REG[2])[0]}mm` }}>Fecha</th>
+                            <th className="border border-slate-400 py-0.5 text-[10px] uppercase tracking-wider font-medium text-slate-500" style={{ width: `${(ANCHOS_REG[nReg] || ANCHOS_REG[2])[1]}mm` }}>Cant.</th>
+                            <th className="border border-slate-400 py-0.5 text-[10px] uppercase tracking-wider font-medium text-slate-500" style={{ width: `${(ANCHOS_REG[nReg] || ANCHOS_REG[2])[2]}mm` }}>Operario</th>
                           </Fragment>
                         ))}
                       </tr>
@@ -391,8 +392,8 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
                     <tbody className="uppercase">
                       {h.rows.map((r) => (
                         <tr key={r.key} className="align-top" style={{ height: '10mm' }}>
-                          {antes.map((c) => <td key={c.key} className="border border-slate-400 px-1.5 py-1" style={{ minWidth: '38mm' }}>{r.cells[c.key] || ''}</td>)}
-                          <td className="border border-slate-400 px-1.5 py-1 font-semibold" style={{ minWidth: '34mm' }}>{r.nombre}</td>
+                          {antes.map((c) => <td key={c.key} className="border border-slate-400 px-1.5 py-1" style={{ minWidth: '24mm' }}>{r.cells[c.key] || ''}</td>)}
+                          <td className="border border-slate-400 px-1.5 py-1 font-semibold" style={{ minWidth: '26mm' }}>{r.nombre}</td>
                           <td className="border border-slate-400 px-1.5 py-1 text-center font-bold text-base">{num(r.cantidad)}</td>
                           {medio.map((c) => {
                             if (c.key === 'diseno') return (
@@ -404,7 +405,7 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
                             return <td key={c.key} className="border border-slate-400 px-1.5 py-1">{r.cells[c.key] || ''}</td>
                           })}
                           {Array.from({ length: nReg * 3 }).map((_, k) => <td key={`b${k}`} className="border border-slate-400"></td>)}
-                          {conObs && <td className="border border-slate-400" style={{ minWidth: '28mm' }}></td>}
+                          {conObs && <td className="border border-slate-400" style={{ minWidth: '22mm' }}></td>}
                         </tr>
                       ))}
                     </tbody>
