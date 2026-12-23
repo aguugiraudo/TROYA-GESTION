@@ -68,7 +68,8 @@ function columnasPorDefecto(sector: string, tipo: string): Record<string, boolea
 const DISTRIBUCION: Record<number, [number, number]> = { 1: [1, 1], 2: [2, 1], 3: [3, 1], 4: [2, 2], 6: [3, 2] }
 const ENCABEZADO_CHECK = 13   // mm: logo, OP, fecha y producto
 const MARGEN_HOJA = 14      // mm: margen de impresión en los 4 lados (OP y check)
-const ANCHO_UTIL = 297 - 2 * MARGEN_HOJA   // A4 apaisada
+const CORRIMIENTO_IZQ = 8   // mm extra a la izquierda: en la impresión real se comía ~4 mm de ese lado
+const ANCHO_UTIL = 297 - 2 * MARGEN_HOJA - CORRIMIENTO_IZQ   // A4 apaisada
 const ALTO_UTIL = 210 - 2 * MARGEN_HOJA
 const TITULOS_CHECK = 7      // mm: títulos de las columnas (pueden ir en 2 renglones)
 type CheckItem = { descripcion: string; cantidad: string }
@@ -222,10 +223,10 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
         @media print {
           body > *:not(.op-portal) { display: none !important; }
           .preview-root { position: static !important; overflow: visible !important; height: auto !important; background: #fff !important; }
-          .sheet { margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
+          .sheet { margin: 0 !important; padding: 0 0 0 ${CORRIMIENTO_IZQ}mm !important; border: 0 !important; box-shadow: none !important; }
           .no-print { display: none !important; }
           .check-bloque { break-before: page; page-break-before: always; }
-          .check-pagina { break-after: page; page-break-after: always; margin: 0 !important; box-shadow: none !important; }
+          .check-pagina { break-after: page; page-break-after: always; margin: 0 0 0 ${CORRIMIENTO_IZQ}mm !important; box-shadow: none !important; }
           .check-pagina:last-child { break-after: auto; page-break-after: auto; }
           .sector-block.corto { break-inside: avoid; page-break-inside: avoid; }
           .sector-block.nuevo-pliego { break-before: page; page-break-before: always; }
