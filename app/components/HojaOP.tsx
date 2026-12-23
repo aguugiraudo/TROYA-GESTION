@@ -67,6 +67,9 @@ function columnasPorDefecto(sector: string, tipo: string): Record<string, boolea
 // Check de embalaje: cuántos check entran por hoja (columnas x filas sobre una hoja A4 apaisada)
 const DISTRIBUCION: Record<number, [number, number]> = { 1: [1, 1], 2: [2, 1], 3: [3, 1], 4: [2, 2], 6: [3, 2] }
 const ENCABEZADO_CHECK = 13   // mm: logo, OP, fecha y producto
+const MARGEN_HOJA = 14      // mm: margen de impresión en los 4 lados (OP y check)
+const ANCHO_UTIL = 297 - 2 * MARGEN_HOJA   // A4 apaisada
+const ALTO_UTIL = 210 - 2 * MARGEN_HOJA
 const TITULOS_CHECK = 7      // mm: títulos de las columnas (pueden ir en 2 renglones)
 type CheckItem = { descripcion: string; cantidad: string }
 
@@ -197,7 +200,7 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
   // Check de embalaje: un check por cada producto de la OP, repartidos en hojas sin cortar ninguno al medio
   const unidadesCheck = Math.max(0, Math.min(500, Math.round(Number(order.lot_quantity) || 0)))
   const [colsCheck, filasCheck] = DISTRIBUCION[porHoja] || [2, 1]
-  const celdaH = 194 / filasCheck - 3 * (filasCheck - 1) / filasCheck          // alto de cada check (mm)
+  const celdaH = ALTO_UTIL / filasCheck - 3 * (filasCheck - 1) / filasCheck          // alto de cada check (mm)
   const encabezadoH = ENCABEZADO_CHECK + TITULOS_CHECK                          // logo/OP/producto + títulos de columnas (mm)
   const filaDisp = (celdaH - encabezadoH - 1) / (checkItems.length + 1)          // alto disponible por fila (mm)
   const filaH = Math.min(9, filaDisp)                                          // alto de cada fila (mm)
@@ -214,7 +217,7 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
   const contenido = (
     <div className="op-portal">
       <style>{`
-        @page { size: A4 landscape; margin: 8mm; }
+        @page { size: A4 landscape; margin: ${MARGEN_HOJA}mm; }
         .check-cell { break-inside: avoid; page-break-inside: avoid; overflow: hidden; }
         @media print {
           body > *:not(.op-portal) { display: none !important; }
@@ -415,7 +418,7 @@ export default function HojaOP({ order, onClose }: { order: any; onClose: () => 
           <div className={soloCheck ? '' : 'check-bloque'}>
             {paginasCheck.map((pagina, pi) => (
               <div key={pi} className="check-pagina bg-white mx-auto my-4 shadow-sm border border-slate-200"
-                style={{ width: '281mm', height: '194mm', display: 'grid', gap: '3mm', gridTemplateColumns: `repeat(${colsCheck}, 1fr)`, gridTemplateRows: `repeat(${filasCheck}, ${celdaH}mm)` }}>
+                style={{ width: `${ANCHO_UTIL}mm`, height: `${ALTO_UTIL}mm`, display: 'grid', gap: '3mm', gridTemplateColumns: `repeat(${colsCheck}, 1fr)`, gridTemplateRows: `repeat(${filasCheck}, ${celdaH}mm)` }}>
                 {pagina.map((n) => (
                   <div key={n} className="check-cell border border-slate-900 bg-white" style={{ height: `${altoCheck}mm`, fontSize: `${fuenteCheck}pt`, lineHeight: 1.1 }}>
                     {/* Encabezado: logo + OP y fecha, y abajo el producto */}
