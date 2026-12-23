@@ -825,7 +825,7 @@ export default function MateriaPrimaPage() {
                         {m.tipo === 'ingreso' ? '+' : '-'}{Math.round(m.cantidad * 100) / 100} {m.materiales?.unidad_medida}
                       </td>
                       <td className="p-3 text-slate-500 text-xs">
-                        {m.origen === 'consumo_automatico' ? '🤖 Automático (producción)' : m.origen === 'ajuste_inventario' ? '📋 Ajuste inventario' : '✍️ Manual'}
+                        {m.origen === 'consumo_automatico' ? '🤖 Automático (producción)' : m.origen === 'ajuste_inventario' ? '📋 Ajuste inventario' : m.origen === 'consumo_servicio' ? '🔧 Servicio (corte)' : '✍️ Manual'}
                         {m.notes && <span className="italic"> — "{m.notes}"</span>}
                       </td>
                       <td className="p-3 text-right">
