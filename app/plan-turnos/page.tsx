@@ -431,6 +431,8 @@ export default function PlanTurnosPage() {
   }, [isLaserService, etapaSector, planDate, serviciosAProgramar])
 
   function agregarServicioDelSistema(sv: ServicioAProgramar) {
+    // Ya programado este mismo día: no se puede cargar dos veces (en otro día sí)
+    if (sv.programadoHoy) return
     setLaserServiceEntries((prev) => prev.some((e) => e.renglonId === sv.renglonId) ? prev : [...prev, {
       cliente: `${sv.codigo} · ${sv.cliente}`,
       minutos: sv.minutos != null ? String(sv.minutos) : '',
@@ -1265,9 +1267,10 @@ export default function PlanTurnosPage() {
                                       {esCorte && (
                                         <span className="text-sm text-slate-700 tabular-nums w-20 text-right">{sv.minutos != null ? `${fmtMin(sv.minutos)} min` : <span className="text-xs text-slate-400">sin segundos</span>}</span>
                                       )}
-                                      <button onClick={() => agregarServicioDelSistema(sv)} disabled={agregado}
-                                        className={`text-xs font-medium w-20 py-1 rounded-md ${agregado ? 'bg-white border border-blue-200 text-blue-500' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
-                                        {agregado ? '✓ Agregado' : '+ Agregar'}
+                                      <button onClick={() => agregarServicioDelSistema(sv)} disabled={agregado || sv.programadoHoy}
+                                        title={sv.programadoHoy ? 'Ya está programado este día. Para otro día se puede programar de nuevo.' : undefined}
+                                        className={`text-xs font-medium w-20 py-1 rounded-md ${agregado ? 'bg-white border border-blue-200 text-blue-500' : sv.programadoHoy ? 'bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
+                                        {agregado ? '✓ Agregado' : sv.programadoHoy ? 'Ya está' : '+ Agregar'}
                                       </button>
                                     </div>
                                   </div>
