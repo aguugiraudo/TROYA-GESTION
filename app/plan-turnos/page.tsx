@@ -155,7 +155,9 @@ async function cargarServiciosAProgramar(etapa: Etapa, planDate: string): Promis
     // "En proceso" solo si entró por Plan de turnos (tiene alguna tarea vinculada):
     // así aparece lo que quedó sin hacer o lo que falta plegar/soldar, pero no lo que
     // se mandó a producción por fuera de Troya.
-    .filter((f) => f.estado === 'Aprobado' || (tareasPorRenglon[f.id] || []).length > 0)
+    // Excepción para Plegado: también entra lo En proceso que nunca pasó por Turnos
+    // (lo que se mandó a producción antes de usar Turnos y quedó sin plegar).
+    .filter((f) => f.estado === 'Aprobado' || etapa === 'plegado' || (tareasPorRenglon[f.id] || []).length > 0)
     .map((f): ServicioAProgramar => {
       const nidos = Number(f.cant_piezas) > 0 ? Number(f.cant_piezas) : 1
       const seg = f.segundos_programa == null ? null : Number(f.segundos_programa)
