@@ -206,9 +206,12 @@ async function sincronizarRealConServicios(tarea: any, real: number | null) {
   if (!ini) return
   const campo = CAMPO_OPERARIO[etapa]
   const { data, error } = await supabase
-    .schema('servicios').from('renglones').select(campo).eq('id', tarea.servicio_renglon_id).single()
+    .schema('servicios').from('renglones')
+    .select('tipo_servicio, estado, operario_corto, operario_plego, operario_soldo')
+    .eq('id', tarea.servicio_renglon_id).single()
   if (error) { alert('No se pudo actualizar Servicios: ' + error.message); return }
-  const actual: string = ((data as any)?.[campo] || '').trim()
+  const fila = data as any
+  const actual: string = (fila?.[campo] || '').trim()
   const partes = actual ? actual.split('/').map((x: string) => x.trim()).filter(Boolean) : []
   let nuevas = partes
   if (real != null && real >= 1) {
@@ -217,8 +220,22 @@ async function sincronizarRealConServicios(tarea: any, real: number | null) {
     nuevas = partes.filter((x: string) => x !== ini)
   }
   const valor = nuevas.length > 0 ? nuevas.join('/') : null
-  if (valor === (actual || null)) return
-  const { error: e2 } = await supabase.schema('servicios').from('renglones').update({ [campo]: valor }).eq('id', tarea.servicio_renglon_id)
+  const cambios: Record<string, any> = {}
+  if (valor !== (actual || null)) cambios[campo] = valor
+
+  // Estado: cuando todas las etapas que lleva el servicio tienen quién las hizo, pasa solo
+  // a Terminado (ej. "Corte Laser" con el Real del corte; "Corte + Plegado" recién con los dos).
+  // Si se borra un Real y vuelve a faltar una etapa, vuelve a En proceso (solo si seguía en Terminado).
+  const despues = { ...fila, ...cambios }
+  const etapasDelTipo = (Object.keys(TIPOS_POR_ETAPA) as Etapa[]).filter((e) =>
+    TIPOS_POR_ETAPA[e].includes(fila?.tipo_servicio)
+  )
+  const completo = etapasDelTipo.length > 0 && etapasDelTipo.every((e) => (despues[CAMPO_OPERARIO[e]] || '').trim())
+  if (completo && fila?.estado === 'En proceso') cambios.estado = 'Terminado'
+  if (!completo && fila?.estado === 'Terminado') cambios.estado = 'En proceso'
+
+  if (Object.keys(cambios).length === 0) return
+  const { error: e2 } = await supabase.schema('servicios').from('renglones').update(cambios).eq('id', tarea.servicio_renglon_id)
   if (e2) alert('No se pudo actualizar Servicios: ' + e2.message)
 }
 
