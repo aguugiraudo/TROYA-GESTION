@@ -655,8 +655,11 @@ export default function PlanTurnosPage() {
         alert('Agregá al menos un servicio (cliente + minutos) antes de asignar.')
         return
       }
-      if (esCorte && laserServiceEntries.some((e) => !e.minutos || !(parseFloat(e.minutos) > 0))) {
-        alert('Hay servicios sin minutos. Completalos antes de asignar.')
+      // Todas las etapas llevan minutos: la base no acepta una tarea de 0 horas
+      if (laserServiceEntries.some((e) => !e.minutos || !(parseFloat(e.minutos) > 0))) {
+        alert(esCorte
+          ? 'Hay servicios sin minutos. Completalos antes de asignar.'
+          : 'Poné cuántos minutos lleva cada servicio (columna Min) antes de asignar.')
         return
       }
       if (esCorte) {
@@ -1353,7 +1356,7 @@ export default function PlanTurnosPage() {
               <div className="mb-3 border border-blue-200 rounded-md overflow-hidden">
                 <div className="hidden md:grid grid-cols-[minmax(0,1fr)_70px_290px_70px_190px_52px] gap-3 px-3 py-1.5 bg-blue-50 text-[11px] font-semibold text-slate-500">
                   <span>A asignar</span>
-                  <span className="text-right">{esCorte ? 'Corte' : ''}</span>
+                  <span className="text-right">{esCorte ? 'Corte' : 'Min'}</span>
                   <span>{esCorte ? 'Puesta a punto' : ''}</span>
                   <span className="text-right">{esCorte ? 'Total' : ''}</span>
                   <span>Impreso en la mano</span>
@@ -1371,12 +1374,12 @@ export default function PlanTurnosPage() {
                         {e.detalle && <div className="text-xs text-slate-500 truncate">{e.detalle}</div>}
                       </div>
                       <div className="md:text-right">
-                        {esCorte ? (
-                          <span className="inline-flex items-center gap-1">
-                            <input type="number" value={e.minutos} onChange={(ev) => cambiarMinutosEntrada(i, ev.target.value)}
-                              className="border border-slate-300 rounded px-1 py-0.5 text-sm w-14 text-right tabular-nums" title="Minutos de corte" />
-                          </span>
-                        ) : null}
+                        <span className="inline-flex items-center gap-1">
+                          <input type="number" value={e.minutos} onChange={(ev) => cambiarMinutosEntrada(i, ev.target.value)}
+                            placeholder="min"
+                            className={`border rounded px-1 py-0.5 text-sm w-14 text-right tabular-nums ${parseFloat(e.minutos || '0') > 0 ? 'border-slate-300' : 'border-rose-300'}`}
+                            title={esCorte ? 'Minutos de corte' : 'Minutos que lleva'} />
+                        </span>
                       </div>
                       <div>
                         {esCorte && (
