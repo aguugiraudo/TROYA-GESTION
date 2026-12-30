@@ -306,7 +306,7 @@ export default function MateriaPrimaPage() {
     fetchAll()
   }
 
-  // Hoja de conteo para imprimir: una ubicación por hoja, en el mismo orden que la pantalla de Inventario.
+  // Hoja de conteo para imprimir: compacta, ubicaciones una atrás de otra, en el mismo orden que la pantalla de Inventario.
   // No muestra el stock teórico, para que se cuente lo que hay y no lo que "debería haber".
   function imprimirHojaConteo() {
     const lista = materialesFiltradosInventario
@@ -321,36 +321,34 @@ export default function MateriaPrimaPage() {
     })
     const fecha = new Date().toLocaleDateString('es-AR')
     const logo = `${window.location.origin}/logo_troya_white.png`
-    const secciones = grupos.map((g, gi) => {
-      const filas = g.items.map((m) => {
+    const filas = grupos.map((g) => {
+      const cuerpo = g.items.map((m) => {
         const pres = Number(m.presentacion || 1)
-        const contarEn = pres > 1 ? `Unidades (${num(pres)} ${esc(m.unidad_medida)} c/u)` : esc(m.unidad_medida || 'u.')
+        const contarEn = pres > 1 ? `Unid. (${num(pres)} ${esc(m.unidad_medida)} c/u)` : esc(m.unidad_medida || 'u.')
         return `<tr><td>${esc(m.codigo || '')}</td><td class="nom">${esc(m.nombre)}</td><td class="en">${contarEn}</td><td></td><td></td></tr>`
       }).join('')
-      return `<section class="${gi > 0 ? 'nueva' : ''}">
-        <div class="top"><img src="${logo}" alt="Troya"><div class="fecha">Fecha: ${fecha}<br>Contó: ______________________</div></div>
-        <h1>INVENTARIO FÍSICO · MATERIA PRIMA</h1>
-        <h2>Ubicación: ${esc(g.ubic)} <span>(${g.items.length} materiales)</span></h2>
-        <table><thead><tr><th style="width:22mm">Código</th><th>Material</th><th style="width:34mm">Contar en</th><th style="width:26mm">Contado</th><th style="width:32mm">Observaciones</th></tr></thead><tbody>${filas}</tbody></table>
-      </section>`
+      return `<tr class="grp"><td colspan="5">${esc(g.ubic)} <span>· ${g.items.length} materiales</span></td></tr>${cuerpo}`
     }).join('')
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Hoja de conteo</title><style>
-      @page { size: A4 portrait; margin: 14mm; }
+      @page { size: A4 portrait; margin: 12mm; }
       * { box-sizing: border-box; }
       body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; }
-      section.nueva { break-before: page; page-break-before: always; }
-      .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 0.4mm solid #333; padding-bottom: 2mm; margin-bottom: 3mm; }
-      .top img { height: 8mm; width: auto; filter: brightness(0); }
-      .fecha { font-size: 9pt; text-align: right; line-height: 1.6; }
-      h1 { font-size: 11pt; letter-spacing: 0.12em; margin: 0 0 1mm; color: #444; }
-      h2 { font-size: 15pt; margin: 0 0 3mm; } h2 span { font-size: 9pt; font-weight: normal; color: #666; }
+      .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 0.4mm solid #333; padding-bottom: 1.5mm; margin-bottom: 2mm; }
+      .top img { height: 7mm; width: auto; filter: brightness(0); }
+      .top h1 { font-size: 10pt; letter-spacing: 0.1em; margin: 0; }
+      .fecha { font-size: 8pt; text-align: right; line-height: 1.4; }
       table { width: 100%; border-collapse: collapse; table-layout: fixed; }
       thead { display: table-header-group; }
-      th { font-size: 8pt; text-transform: uppercase; letter-spacing: 0.05em; text-align: left; border: 0.3mm solid #333; padding: 1.2mm 1.5mm; background: #fff; }
-      td { border: 0.3mm solid #666; padding: 1mm 1.5mm; height: 9.5mm; font-size: 9pt; vertical-align: middle; overflow-wrap: anywhere; }
-      td.nom { font-weight: bold; text-transform: uppercase; font-size: 8.5pt; } td.en { font-size: 8pt; color: #444; }
+      th { font-size: 7pt; text-transform: uppercase; letter-spacing: 0.04em; text-align: left; border: 0.25mm solid #333; padding: 0.8mm 1.2mm; }
+      td { border: 0.25mm solid #777; padding: 0.4mm 1.2mm; height: 6.4mm; font-size: 8pt; vertical-align: middle; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      td.nom { font-weight: bold; text-transform: uppercase; font-size: 7.5pt; } td.en { font-size: 7pt; color: #444; }
+      tr.grp td { height: auto; background: #e5e5e5; font-weight: bold; font-size: 9pt; text-transform: uppercase; letter-spacing: 0.06em; padding: 1mm 1.5mm; border: 0.3mm solid #333; break-after: avoid; page-break-after: avoid; }
+      tr.grp td span { font-weight: normal; font-size: 7pt; text-transform: none; color: #555; letter-spacing: 0; }
       tr { break-inside: avoid; page-break-inside: avoid; }
-    </style></head><body>${secciones}</body></html>`
+    </style></head><body>
+      <div class="top"><img src="${logo}" alt="Troya"><h1>INVENTARIO FÍSICO · MATERIA PRIMA</h1><div class="fecha">Fecha: ${fecha} &nbsp;&nbsp; Contó: ____________________</div></div>
+      <table><thead><tr><th style="width:19mm">Código</th><th>Material</th><th style="width:31mm">Contar en</th><th style="width:22mm">Contado</th><th style="width:28mm">Observaciones</th></tr></thead><tbody>${filas}</tbody></table>
+    </body></html>`
     const iframe = document.createElement('iframe')
     iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
     document.body.appendChild(iframe)
@@ -920,7 +918,7 @@ export default function MateriaPrimaPage() {
               <option value="__sin__">(Sin ubicación asignada)</option>
             </select>
             <div className="flex items-center gap-2">
-              <button onClick={imprimirHojaConteo} className="text-xs bg-slate-800 text-white px-3 py-1.5 rounded-md hover:bg-slate-900" title="Imprime la hoja de conteo en el mismo orden que esta pantalla: una ubicación por hoja (si elegís una ubicación arriba, imprime solo esa)">
+              <button onClick={imprimirHojaConteo} className="text-xs bg-slate-800 text-white px-3 py-1.5 rounded-md hover:bg-slate-900" title="Imprime la hoja de conteo en el mismo orden que esta pantalla: todas las ubicaciones seguidas y compactas (si elegís una ubicación arriba, imprime solo esa)">
                 🖨 Imprimir hoja de conteo
               </button>
               <button onClick={exportInventarioToExcel} className="text-xs border border-slate-300 text-slate-600 px-3 py-1.5 rounded-md hover:bg-slate-50" title="Exporta el último conteo guardado de TODOS los materiales, sin importar el filtro de arriba">
