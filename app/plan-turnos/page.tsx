@@ -288,7 +288,7 @@ export default function PlanTurnosPage() {
     loteId: string
     nidos: { id: string; numero: number; espesorMm: number; material: string | null; corte: number; carga: number }[]
     assignedNidoIds: Set<string>
-    // Nidos programados un día anterior que nunca se hicieron: se pueden volver a programar (se mueve la misma tarea)
+    // Nidos programados un día anterior que quedaron en real 0: se pueden volver a programar (se crea una tarea nueva; la vieja queda como está)
     pendientes: Record<string, { taskId: string; planDate: string }>
   } | null>(null)
   const [selectedNidoId, setSelectedNidoId] = useState('')
@@ -758,13 +758,8 @@ export default function PlanTurnosPage() {
       if (!selectedNido) { alert('Elegí un nido para programar.'); return }
       const qty = nidoQuantity(selectedNido)
       const nidoStandardMinutes = qty > 0 ? (selectedNido.corte + selectedNido.carga) / qty : 0
-      const pendiente = laserLoteInfo?.pendientes[selectedNido.id]
-      if (pendiente) {
-        // Nido que quedó sin hacer de un día anterior: se mueve esa misma tarea al día y operario elegidos (no se duplica)
-        const { error: errMover } = await supabase.from('operator_daily_tasks')
-          .update({ plan_date: planDate, operator_id: fOperator }).eq('id', pendiente.taskId)
-        if (errMover) { alert('Error al reprogramar el nido: ' + errMover.message); return }
-      } else {
+      // Si es un nido pendiente de un día anterior (real 0), la tarea de ese día NO se toca: queda como
+      // "programado 1, hecho 0" para el plan diario y el cumplimiento. Se crea una tarea nueva para hoy.
       const { error } = await supabase.from('operator_daily_tasks').insert({
         operator_id: fOperator,
         plan_date: planDate,
@@ -778,7 +773,6 @@ export default function PlanTurnosPage() {
         catalog_time_id: selectedRow?.catalog_time_id ?? null,
       })
       if (error) { alert('Error al asignar el nido: ' + error.message); return }
-      }
     } else {
       if (!fQuantity) {
         alert('Completá la cantidad a programar.')
