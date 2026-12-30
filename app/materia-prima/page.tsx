@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { useAuth } from '../components/AuthGate'
 import * as XLSX from 'xlsx'
@@ -306,6 +306,62 @@ export default function MateriaPrimaPage() {
     fetchAll()
   }
 
+  // Hoja de conteo para imprimir: una ubicación por hoja, en el mismo orden que la pantalla de Inventario.
+  // No muestra el stock teórico, para que se cuente lo que hay y no lo que "debería haber".
+  function imprimirHojaConteo() {
+    const lista = materialesFiltradosInventario
+    if (lista.length === 0) { alert('No hay materiales para imprimir en esta ubicación.'); return }
+    const esc = (t: any) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const num = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',')
+    const grupos: { ubic: string; items: any[] }[] = []
+    lista.forEach((m) => {
+      const u = m.ubicacion || '(Sin ubicación)'
+      const g = grupos[grupos.length - 1]
+      if (g && g.ubic === u) g.items.push(m); else grupos.push({ ubic: u, items: [m] })
+    })
+    const fecha = new Date().toLocaleDateString('es-AR')
+    const logo = `${window.location.origin}/logo_troya_white.png`
+    const secciones = grupos.map((g, gi) => {
+      const filas = g.items.map((m) => {
+        const pres = Number(m.presentacion || 1)
+        const contarEn = pres > 1 ? `Unidades (${num(pres)} ${esc(m.unidad_medida)} c/u)` : esc(m.unidad_medida || 'u.')
+        return `<tr><td>${esc(m.codigo || '')}</td><td class="nom">${esc(m.nombre)}</td><td class="en">${contarEn}</td><td></td><td></td></tr>`
+      }).join('')
+      return `<section class="${gi > 0 ? 'nueva' : ''}">
+        <div class="top"><img src="${logo}" alt="Troya"><div class="fecha">Fecha: ${fecha}<br>Contó: ______________________</div></div>
+        <h1>INVENTARIO FÍSICO · MATERIA PRIMA</h1>
+        <h2>Ubicación: ${esc(g.ubic)} <span>(${g.items.length} materiales)</span></h2>
+        <table><thead><tr><th style="width:22mm">Código</th><th>Material</th><th style="width:34mm">Contar en</th><th style="width:26mm">Contado</th><th style="width:32mm">Observaciones</th></tr></thead><tbody>${filas}</tbody></table>
+      </section>`
+    }).join('')
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Hoja de conteo</title><style>
+      @page { size: A4 portrait; margin: 14mm; }
+      * { box-sizing: border-box; }
+      body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; }
+      section.nueva { break-before: page; page-break-before: always; }
+      .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 0.4mm solid #333; padding-bottom: 2mm; margin-bottom: 3mm; }
+      .top img { height: 8mm; width: auto; filter: brightness(0); }
+      .fecha { font-size: 9pt; text-align: right; line-height: 1.6; }
+      h1 { font-size: 11pt; letter-spacing: 0.12em; margin: 0 0 1mm; color: #444; }
+      h2 { font-size: 15pt; margin: 0 0 3mm; } h2 span { font-size: 9pt; font-weight: normal; color: #666; }
+      table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+      thead { display: table-header-group; }
+      th { font-size: 8pt; text-transform: uppercase; letter-spacing: 0.05em; text-align: left; border: 0.3mm solid #333; padding: 1.2mm 1.5mm; background: #fff; }
+      td { border: 0.3mm solid #666; padding: 1mm 1.5mm; height: 9.5mm; font-size: 9pt; vertical-align: middle; overflow-wrap: anywhere; }
+      td.nom { font-weight: bold; text-transform: uppercase; font-size: 8.5pt; } td.en { font-size: 8pt; color: #444; }
+      tr { break-inside: avoid; page-break-inside: avoid; }
+    </style></head><body>${secciones}</body></html>`
+    const iframe = document.createElement('iframe')
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+    document.body.appendChild(iframe)
+    const win = iframe.contentWindow
+    if (!win) { iframe.remove(); alert('No se pudo preparar la impresión.'); return }
+    win.document.open(); win.document.write(html); win.document.close()
+    const img = win.document.querySelector('img')
+    const imprimir = () => { win.focus(); win.print(); setTimeout(() => iframe.remove(), 120000) }
+    if (img && !img.complete) { img.onload = imprimir; img.onerror = imprimir } else setTimeout(imprimir, 250)
+  }
+
   async function saveAllInventoryAdjustments() {
     const toSave = materialesFiltradosInventario.filter((m) => invCounts[m.id] !== undefined && invCounts[m.id] !== '')
     if (toSave.length === 0) { alert('No cargaste ningún conteo todavía.'); return }
@@ -445,9 +501,15 @@ export default function MateriaPrimaPage() {
 
   // --- Inventario ---
   const ubicacionesDisponibles = Array.from(new Set(materiales.map((m) => m.ubicacion).filter(Boolean))).sort()
-  const materialesFiltradosInventario = invUbicacionFilter
-    ? materiales.filter((m) => m.ubicacion === invUbicacionFilter)
-    : materiales
+  // Mismo orden en pantalla y en la hoja impresa: por ubicación (la que no tiene ubicación va al final) y dentro de cada una por nombre
+  const materialesFiltradosInventario = (
+    invUbicacionFilter === '__sin__' ? materiales.filter((m) => !m.ubicacion)
+      : invUbicacionFilter ? materiales.filter((m) => m.ubicacion === invUbicacionFilter)
+      : materiales
+  ).slice().sort((a, b) =>
+    (a.ubicacion ? 0 : 1) - (b.ubicacion ? 0 : 1) ||
+    String(a.ubicacion || '').localeCompare(String(b.ubicacion || ''), 'es', { numeric: true }) ||
+    String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', { numeric: true }))
 
   function sortMaterials(list: typeof materialTotalsList) {
     return [...list].sort((a, b) => {
@@ -858,6 +920,9 @@ export default function MateriaPrimaPage() {
               <option value="__sin__">(Sin ubicación asignada)</option>
             </select>
             <div className="flex items-center gap-2">
+              <button onClick={imprimirHojaConteo} className="text-xs bg-slate-800 text-white px-3 py-1.5 rounded-md hover:bg-slate-900" title="Imprime la hoja de conteo en el mismo orden que esta pantalla: una ubicación por hoja (si elegís una ubicación arriba, imprime solo esa)">
+                🖨 Imprimir hoja de conteo
+              </button>
               <button onClick={exportInventarioToExcel} className="text-xs border border-slate-300 text-slate-600 px-3 py-1.5 rounded-md hover:bg-slate-50" title="Exporta el último conteo guardado de TODOS los materiales, sin importar el filtro de arriba">
                 ⬇ Exportar conteo a Excel
               </button>
@@ -886,10 +951,7 @@ export default function MateriaPrimaPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {(invUbicacionFilter === '__sin__'
-                    ? materiales.filter((m) => !m.ubicacion)
-                    : materialesFiltradosInventario
-                  ).map((m) => {
+                  {materialesFiltradosInventario.map((m, idxInv) => {
                     const pres = Number(m.presentacion || 1)
                     const stockTeorico = stockByMaterial[m.id] || 0
                     const stockTeoricoPres = pres > 1 ? stockTeorico / pres : stockTeorico
@@ -897,8 +959,18 @@ export default function MateriaPrimaPage() {
                     const contadoNum = contadoInput !== '' ? parseFloat(contadoInput) : null
                     const diferencia = contadoNum != null ? Math.round((contadoNum - stockTeoricoPres) * 100) / 100 : null
                     const yaGuardado = invSavedDiffs[m.id] !== undefined
+                    const ubicActual = m.ubicacion || '(Sin ubicación)'
+                    const ubicAnterior = idxInv > 0 ? (materialesFiltradosInventario[idxInv - 1].ubicacion || '(Sin ubicación)') : null
                     return (
-                      <tr key={m.id} className="border-t border-slate-100">
+                      <Fragment key={m.id}>
+                      {ubicActual !== ubicAnterior && (
+                        <tr className="bg-slate-100 border-t border-slate-300">
+                          <td colSpan={7} className="p-1.5 font-semibold text-slate-700 uppercase tracking-wider">
+                            {ubicActual} <span className="font-normal normal-case text-slate-400">· {materialesFiltradosInventario.filter((x) => (x.ubicacion || '(Sin ubicación)') === ubicActual).length} materiales</span>
+                          </td>
+                        </tr>
+                      )}
+                      <tr className="border-t border-slate-100">
                         <td className="p-1.5 text-slate-400">{m.codigo || '—'}</td>
                         <td className="p-1.5 text-slate-700 font-medium">{m.nombre}</td>
                         <td className="p-1.5">
@@ -943,6 +1015,7 @@ export default function MateriaPrimaPage() {
                           )}
                         </td>
                       </tr>
+                      </Fragment>
                     )
                   })}
                 </tbody>
