@@ -288,6 +288,8 @@ export default function PlanTurnosPage() {
     loteId: string
     nidos: { id: string; numero: number; espesorMm: number; material: string | null; corte: number; carga: number }[]
     assignedNidoIds: Set<string>
+    // Nidos programados un día anterior que nunca se hicieron: se pueden volver a programar (se mueve la misma tarea)
+    pendientes: Record<string, { taskId: string; planDate: string }>
   } | null>(null)
   const [selectedNidoId, setSelectedNidoId] = useState('')
 
@@ -388,13 +390,21 @@ export default function PlanTurnosPage() {
       if (nidos.length === 0) return
 
       const { data: assignedTasks } = await supabase
-        .from('operator_daily_tasks').select('laser_nido_id').eq('order_id', order.id).not('laser_nido_id', 'is', null)
-      const assignedNidoIds = new Set((assignedTasks || []).map((t: any) => t.laser_nido_id))
+        .from('operator_daily_tasks').select('id, laser_nido_id, plan_date, actual_quantity').eq('order_id', order.id).not('laser_nido_id', 'is', null)
+      const pendientes: Record<string, { taskId: string; planDate: string }> = {}
+      const assignedNidoIds = new Set<string>()
+      ;(assignedTasks || []).forEach((t: any) => {
+        const sinHacer = (t.actual_quantity == null || Number(t.actual_quantity) === 0) && t.plan_date < planDate
+        if (sinHacer && !pendientes[t.laser_nido_id]) pendientes[t.laser_nido_id] = { taskId: t.id, planDate: t.plan_date }
+        else assignedNidoIds.add(t.laser_nido_id)
+      })
+      // Si el nido tiene otra tarea que sí está vigente (hecha o de hoy en adelante), no es pendiente
+      Object.keys(pendientes).forEach((id) => { if (assignedNidoIds.has(id)) delete pendientes[id] })
 
-      setLaserLoteInfo({ loteId: lote.id, nidos, assignedNidoIds })
+      setLaserLoteInfo({ loteId: lote.id, nidos, assignedNidoIds, pendientes })
     }
     loadLaserInfo()
-  }, [fSector, fOrder, sectors, orders])
+  }, [fSector, fOrder, sectors, orders, planDate])
 
   async function addOperator() {
     if (!newOperatorName.trim()) return
@@ -570,6 +580,7 @@ export default function PlanTurnosPage() {
   // Nidos todavía no asignados (en NINGÚN día) para esta OP
   const availableNidos = laserLoteInfo
     ? laserLoteInfo.nidos.filter((n) => !laserLoteInfo.assignedNidoIds.has(n.id))
+        .sort((a, b) => (laserLoteInfo.pendientes[a.id] ? 0 : 1) - (laserLoteInfo.pendientes[b.id] ? 0 : 1))
     : []
   const totalLoteMinutes = laserLoteInfo
     ? laserLoteInfo.nidos.reduce((s, n) => s + n.corte + n.carga, 0)
@@ -747,6 +758,13 @@ export default function PlanTurnosPage() {
       if (!selectedNido) { alert('Elegí un nido para programar.'); return }
       const qty = nidoQuantity(selectedNido)
       const nidoStandardMinutes = qty > 0 ? (selectedNido.corte + selectedNido.carga) / qty : 0
+      const pendiente = laserLoteInfo?.pendientes[selectedNido.id]
+      if (pendiente) {
+        // Nido que quedó sin hacer de un día anterior: se mueve esa misma tarea al día y operario elegidos (no se duplica)
+        const { error: errMover } = await supabase.from('operator_daily_tasks')
+          .update({ plan_date: planDate, operator_id: fOperator }).eq('id', pendiente.taskId)
+        if (errMover) { alert('Error al reprogramar el nido: ' + errMover.message); return }
+      } else {
       const { error } = await supabase.from('operator_daily_tasks').insert({
         operator_id: fOperator,
         plan_date: planDate,
@@ -760,6 +778,7 @@ export default function PlanTurnosPage() {
         catalog_time_id: selectedRow?.catalog_time_id ?? null,
       })
       if (error) { alert('Error al asignar el nido: ' + error.message); return }
+      }
     } else {
       if (!fQuantity) {
         alert('Completá la cantidad a programar.')
@@ -1156,7 +1175,7 @@ export default function PlanTurnosPage() {
                   <option value="" disabled>Sin nidos disponibles (todos ya asignados)</option>
                 ) : availableNidos.map((n) => (
                   <option key={n.id} value={n.id}>
-                    {n.espesorMm}mm{n.material ? ` (${n.material})` : ''} — Nido {n.numero} ({Math.round(n.corte + n.carga)} min)
+                    {laserLoteInfo?.pendientes[n.id] ? `⚠ Pendiente del ${laserLoteInfo.pendientes[n.id].planDate.split('-').reverse().slice(0, 2).join('/')} · ` : ''}{n.espesorMm}mm{n.material ? ` (${n.material})` : ''} — Nido {n.numero} ({Math.round(n.corte + n.carga)} min)
                   </option>
                 ))}
               </select>
